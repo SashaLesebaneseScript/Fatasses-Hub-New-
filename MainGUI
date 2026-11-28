@@ -33,9 +33,9 @@ FH.C = {
 FH.est = {}
 FH.on = {}
 
--- Limpieza de versiones anteriores
+-- Limpieza por si acaso quedó basura de antes
 pcall(function() 
-    for _,n in ipairs({"FH_Loading","FatassesHub", "RobloxGui", "LocalCooldown", "LocalCooldownLoading"}) do
+    for _,n in ipairs({"FH_Loading","FatassesHub", "RobloxGui", "LocalCooldown", "FatosUI", "FatosUILoading"}) do
         local v = FH.LP.PlayerGui:FindFirstChild(n)
         if v then v:Destroy() end
         local v2 = game:GetService("CoreGui"):FindFirstChild(n)
@@ -43,15 +43,14 @@ pcall(function()
     end 
 end)
 
--- Forzar el uso de PlayerGui, NO CoreGui
 local parent = FH.LP:WaitForChild("PlayerGui", 10)
 if not parent then return end
 local C = FH.C
 
--- Pantalla de carga camuflada
+-- Pantalla de carga con nombre seguro
 local ls = Instance.new("ScreenGui")
-ls.Name = "LocalCooldownLoading"
-ls.IgnoreGuiInset = false
+ls.Name = "FatosUILoading"
+ls.IgnoreGuiInset = true
 ls.DisplayOrder = 5
 ls.Modal = false
 ls.Parent = parent
@@ -129,11 +128,11 @@ FH.sfx = function(n, v, p)
     s.Ended:Connect(function() s:Destroy() end)
 end
 
--- GUI Principal camuflada como LocalCooldown
+-- GUI Principal con nombre seguro
 local sg = Instance.new("ScreenGui")
-sg.Name = "LocalCooldown" 
+sg.Name = "FatosUI" 
 sg.ResetOnSpawn = false
-sg.IgnoreGuiInset = false
+sg.IgnoreGuiInset = true
 sg.DisplayOrder = 10
 sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Enabled = false
@@ -595,3 +594,4 @@ end)
 
 FH.panel()
 FH.p1 = true
+print("[FH] MainGUI cargado correctamente.")
