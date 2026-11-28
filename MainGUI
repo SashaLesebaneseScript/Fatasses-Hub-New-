@@ -33,13 +33,15 @@ FH.C = {
 FH.est = {}
 FH.on = {}
 
-pcall(function() 
-    for _,n in ipairs({"FH_Loading","FatassesHub", "RobloxGui", "LocalCooldown", "FatosUI", "FatosUILoading"}) do
+-- FIX: antes se destruian "RobloxGui" y "LocalCooldown"
+pcall(function()
+    local CoreGui = game:GetService("CoreGui")
+    for _, n in ipairs({"FH_Loading", "FatassesHub", "FatosUI", "FatosUILoading"}) do
         local v = FH.LP.PlayerGui:FindFirstChild(n)
         if v then v:Destroy() end
-        local v2 = game:GetService("CoreGui"):FindFirstChild(n)
+        local v2 = CoreGui:FindFirstChild(n)
         if v2 then v2:Destroy() end
-    end 
+    end
 end)
 
 local parent = FH.LP:WaitForChild("PlayerGui", 10)
