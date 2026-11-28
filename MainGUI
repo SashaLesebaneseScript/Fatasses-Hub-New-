@@ -13,6 +13,11 @@ FH.LP = FH.PL.LocalPlayer
 FH.BW, FH.BH = 420, 340
 FH.musicVolume = 0.15
 
+-- Desactiva el modo modal que bloquea los inputs del juego
+pcall(function()
+    FH.UI.ModalEnabled = false
+end)
+
 FH.C = {
     bg_dark=Color3.fromRGB(15, 10, 20),
     bg_panel=Color3.fromRGB(25, 15, 35),
@@ -39,14 +44,16 @@ pcall(function()
     end 
 end)
 
+-- Importante: Usar PlayerGui en lugar de gethui() para no bloquear los prompts
 local parent = FH.LP:WaitForChild("PlayerGui", 10)
 if not parent then return end
 local C = FH.C
 
 local ls = Instance.new("ScreenGui")
 ls.Name = "FH_Loading"
-ls.IgnoreGuiInset = true
-ls.DisplayOrder = 1000
+ls.IgnoreGuiInset = false
+ls.DisplayOrder = 50
+ls.Modal = false
 ls.Parent = parent
 FH.ls = ls
 
@@ -60,11 +67,6 @@ lsFrame.Active = false
 lsFrame.Parent = ls
 Instance.new("UICorner", lsFrame).CornerRadius = UDim.new(0, 16)
 FH.lsFrame = lsFrame
-
-local lsStroke = Instance.new("UIStroke", lsFrame)
-lsStroke.Color = C.accent
-lsStroke.Thickness = 2
-lsStroke.Transparency = 0.1
 
 local lsTitle = Instance.new("TextLabel", lsFrame)
 lsTitle.Size = UDim2.new(1, 0, 0.4, 0)
@@ -130,10 +132,11 @@ end
 local sg = Instance.new("ScreenGui")
 sg.Name = "FatassesHub"
 sg.ResetOnSpawn = false
-sg.IgnoreGuiInset = true
-sg.DisplayOrder = 999
+sg.IgnoreGuiInset = false -- No ignorar el inset para no tapar la barra de arriba
+sg.DisplayOrder = 10 -- Menor que los prompts del juego para que se vean encima
 sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Enabled = false
+sg.Modal = false -- Evita que bloquee el teclado
 sg.Parent = parent
 FH.sg = sg
 
@@ -155,7 +158,7 @@ fr.Position = UDim2.new(.5, 0, .5, 0)
 fr.AnchorPoint = Vector2.new(.5, .5)
 fr.BackgroundColor3 = C.bg_panel
 fr.BorderSizePixel = 0
-fr.Active = true
+fr.Active = false -- No bloquear los clics
 fr.ClipsDescendants = true
 fr.Visible = false
 fr.Parent = sg
@@ -179,7 +182,7 @@ tb.Size = UDim2.new(1, 0, 0, 50)
 tb.BackgroundColor3 = C.bg_dark
 tb.BackgroundTransparency = .2
 tb.BorderSizePixel = 0
-tb.Active = true
+tb.Active = true -- Solo la barra superior es activa
 tb.ClipsDescendants = true
 Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 16)
 
@@ -259,6 +262,7 @@ sb.BorderSizePixel = 0
 sb.ScrollBarThickness = 2
 sb.CanvasSize = UDim2.new(0, 0, 0, 0)
 sb.AutomaticCanvasSize = Enum.AutomaticSize.Y
+sb.Active = false
 Instance.new("UICorner", sb).CornerRadius = UDim.new(0, 12)
 local sl = Instance.new("UIListLayout", sb)
 sl.Padding = UDim.new(0, 6)
@@ -271,6 +275,7 @@ pn.Position = UDim2.new(0, 135, 0, 55)
 pn.BackgroundColor3 = C.bg_dark
 pn.BackgroundTransparency = .4
 pn.BorderSizePixel = 0
+pn.Active = false
 Instance.new("UICorner", pn).CornerRadius = UDim.new(0, 12)
 FH.pn = pn
 
@@ -536,7 +541,7 @@ end
 
 local th = Instance.new("Frame")
 th.Size = UDim2.new(0, 60, 0, 60)
-th.Position = UDim2.new(0, 20, 0, 20)
+th.Position = UDim2.new(0, 20, 0, 60)
 th.BackgroundTransparency = 1
 th.Parent = sg
 
