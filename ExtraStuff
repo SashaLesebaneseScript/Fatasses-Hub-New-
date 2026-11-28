@@ -36,10 +36,31 @@ RS.RenderStepped:Connect(function()
         if char then
             local hum = char:FindFirstChildOfClass("Humanoid")
             local stam = char:FindFirstChild("Stam")
-            if FH.UI:IsKeyDown(Enum.KeyCode.LeftShift) or FH.isSprintingManually then
-                if hum and hum.WalkSpeed ~= 30 then hum.WalkSpeed = 30 end
-                if stam then stam.Value = 100 end
+            
+            if hum then
+                local expPlayer = FH.getExperiment()
+                local isKiller = (expPlayer == LP)
+
+                -- Si NO eres el Killer, aplicamos la lógica de velocidad de Survivor
+                if not isKiller then
+                    if not expPlayer then
+                        -- No hay Experiment en la partida (Lobby)
+                        if hum.WalkSpeed ~= 16 then hum.WalkSpeed = 16 end
+                    else
+                        -- Hay un Experiment, somos Survivor
+                        if FH.UI:IsKeyDown(Enum.KeyCode.LeftShift) or FH.isSprintingManually then
+                            if hum.WalkSpeed ~= 30 then hum.WalkSpeed = 30 end
+                        else
+                            if hum.WalkSpeed ~= 10 then hum.WalkSpeed = 10 end
+                        end
+                    end
+                end
+
+                -- Mantener la stamina llena
+                if stam then stam.Value = stam.MaxValue or 100 end
             end
+
+            -- UI de la stamina
             local pg = LP:FindFirstChild("PlayerGui")
             if pg then
                 local sg = pg:FindFirstChild("SprintGui")
@@ -55,6 +76,7 @@ RS.RenderStepped:Connect(function()
             end
         end
     end
+    
     if FH.noclipActive and LP.Character then
         for _, v in pairs(LP.Character:GetDescendants()) do 
             if v:IsA("BasePart") and v.CanCollide then v.CanCollide = false end 
@@ -89,7 +111,6 @@ FH.panel = function()
     origPanel()
     if FH.pestana ~= "Extra Stuff" then return end
     local opt = FH.crearOpcion
-    local btn = FH.crearBotonAccion
     
     opt("Inf Stamina", function(v) FH.sashaSprint = v end)
     opt("Noclip", function(v) FH.noclipActive = v end)
