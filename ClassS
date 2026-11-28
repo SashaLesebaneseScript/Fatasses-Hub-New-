@@ -1,101 +1,222 @@
 local FH = getgenv().FH
-if not FH or not FH.p1 then return end
+if not FH or not FH.p1 or FH.p5 then return end
 local RS, PL, LP, RST = FH.RS, FH.PL, FH.LP, FH.RST
+local WS = workspace
+local cc = checkcaller or function() return false end
 
-local GunEvent = RST:FindFirstChild("GunEvent")
-local lastShootTime = 0
+local S = {aimlock = false, autoShoot = false, silentAim = false, wallHack = false, noCooldown = false}
+FH.classS = S
 
-local function getExperiment()
-    for _, p in ipairs(PL:GetPlayers()) do 
-        if p.Character then 
-            local exp = p.Character:FindFirstChild("Experiment")
-            if exp and exp.Value == true then return p end 
-        end 
+local function getGunEvent()
+    return RST:FindFirstChild("GunEvent")
+end
+
+local function getGui()
+    local pg = LP:FindFirstChild("PlayerGui")
+    return pg and pg:FindFirstChild("GunGui")
+end
+
+local function isExperiment(p)
+    local c = p.Character
+    if c then
+        local v = c:FindFirstChild("Experiment")
+        if v and v:IsA("BoolValue") and v.Value == true then return true end
     end
-    return nil 
+    local v2 = p:FindFirstChild("Experiment")
+    if v2 and v2:IsA("BoolValue") and v2.Value == true then return true end
+    return false
 end
 
-local function getPing()
-    local ok, ping = pcall(function() return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue() end)
-    return ok and ping or 50
-end
-
-local function getTargetPos()
-    local exp = getExperiment()
-    if exp and exp.Character then
-        local chest = exp.Character:FindFirstChild("UpperTorso") or exp.Character:FindFirstChild("Torso") or exp.Character:FindFirstChild("HumanoidRootPart")
-        if chest then
-            local ping = getPing()
-            local offset = 1
-            if ping > 150 then offset = 4 elseif ping > 100 then offset = 2.5 end
-            return chest.Position + (chest.Velocity * (offset / 10))
+local function getTarget()
+    for _, p in ipairs(PL:GetPlayers()) do
+        if p ~= LP and isExperiment(p) then
+            local c = p.Character
+            local hum = c and c:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 then
+                local part = c:FindFirstChild("UpperTorso") or c:FindFirstChild("Torso") or c:FindFirstChild("HumanoidRootPart")
+                if part then return c, part end
+            end
         end
     end
     return nil
 end
 
+local function getPing()
+    local ok, v = pcall(function()
+        return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()
+    end)
+    return (ok and tonumber(v)) or 50
+end
+
+local function getTargetPos()
+    local c, part = getTarget()
+    if not part then return nil end
+    local lead = math.clamp(getPing() / 1000 + 0.05, 0.05, 0.35)
+    local vel = part.AssemblyLinearVelocity
+    return part.Position + Vector3.new(vel.X, 0, vel.Z) * lead, c
+end
+
 local function isAiming()
-    local gunGui = LP.PlayerGui:FindFirstChild("GunGui")
-    if not gunGui then return false end
-    local aimBtn = gunGui:FindFirstChild("AimButton")
-    if not aimBtn then return false end
-    if aimBtn.Text == "Stop" then return true end
-    if aimBtn.BackgroundColor3 == Color3.fromRGB(200, 50, 50) then return true end
+    local c = LP.Character
+    return c ~= nil and c:GetAttribute("IsAiming") == true
+end
+
+local function hasLOS(targetChar, pos)
+    local cam = WS.CurrentCamera
+    if not cam then return false end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {LP.Character}
+    local origin = cam.CFrame.Position
+    local res = WS:Raycast(origin, pos - origin, params)
+    return res == nil or res.Instance:IsDescendantOf(targetChar)
+end
+
+local aimSince, wasAiming = 0, false
+RS.Heartbeat:Connect(function()
+    local a = isAiming()
+    if a and not wasAiming then aimSince = tick() end
+    wasAiming = a
+end)
+
+local function buildInclude()
+    local list = {}
+    for _, p in ipairs(PL.GetPlayers(PL)) do
+        if p ~= LP and p.Character then
+            table.insert(list, p.Character)
+        end
+    end
+    return list
+end
+
+local function callOld(old, method, self, ...)
+    if setnamecallmethod then setnamecallmethod(method) end
+    return old(self, ...)
+end
+
+local function makeHook(old)
+    return newcclosure(function(self, ...)
+        local method = getnamecallmethod()
+        if typeof(self) == "Instance" then
+            if method == "FireServer" and self.Name == "GunEvent" then
+                local args = table.pack(...)
+                if args[1] == "Shoot" and S.silentAim then
+                    local pos = getTargetPos()
+                    if pos then args[2] = pos end
+                end
+                return callOld(old, method, self, table.unpack(args, 1, args.n))
+            elseif method == "Raycast" and self == WS and S.wallHack and not cc() then
+                local origin, dir = ...
+                if typeof(origin) == "Vector3" and typeof(dir) == "Vector3" and math.abs(dir.Magnitude - 500) < 1 and isAiming() then
+                    local params = RaycastParams.new()
+                    params.FilterType = Enum.RaycastFilterType.Include
+                    params.FilterDescendantsInstances = buildInclude()
+                    return callOld(old, method, self, origin, dir, params)
+                end
+            end
+        end
+        return callOld(old, method, self, ...)
+    end)
+end
+
+local function installHook()
+    if hookmetamethod and getnamecallmethod then
+        local old
+        old = hookmetamethod(game, "__namecall", makeHook(function(...) return old(...) end))
+        return true
+    elseif getrawmetatable and setreadonly and getnamecallmethod then
+        local mt = getrawmetatable(game)
+        local old = mt.__namecall
+        setreadonly(mt, false)
+        mt.__namecall = makeHook(old)
+        setreadonly(mt, true)
+        return true
+    end
     return false
 end
 
-local mt = getrawmetatable(game)
-local oldNC = mt.__namecall
-setreadonly(mt, false)
-mt.__namecall = newcclosure(function(self, ...)
-    local method = getnamecallmethod()
-    if method == "FireServer" and self.Name == "GunEvent" and (...) == "Shoot" then
-        if FH.silentAimActive or FH.wallHack then
-            local targetPos = getTargetPos()
-            if targetPos then
-                local args = {...}
-                args[2] = targetPos
-                return oldNC(self, table.unpack(args))
+if not pcall(installHook) then
+    warn("[FH Class S] Tu executor no soporta hook de namecall: Silent Aim y Wall Hack no funcionaran")
+end
+
+pcall(function() RS:UnbindFromRenderStep("FH_AimlockS") end)
+RS:BindToRenderStep("FH_AimlockS", Enum.RenderPriority.Camera.Value + 1, function()
+    if not S.aimlock or not isAiming() then return end
+    local pos = getTargetPos()
+    local cam = WS.CurrentCamera
+    if pos and cam then
+        cam.CFrame = CFrame.lookAt(cam.CFrame.Position, pos)
+    end
+end)
+
+local lastShot = 0
+local function fireTrigger(pos)
+    local gui = getGui()
+    local trig = gui and gui:FindFirstChild("TriggerButton")
+    if trig and getconnections then
+        local ok, conns = pcall(getconnections, trig.MouseButton1Click)
+        if ok and conns and #conns > 0 then
+            for _, c in ipairs(conns) do
+                pcall(function()
+                    if c.Fire then c:Fire() elseif c.Function then c.Function() end
+                end)
             end
+            return true
         end
     end
-    return oldNC(self, ...)
-end)
-setreadonly(mt, true)
-
-RS.RenderStepped:Connect(function()
-    if not FH.on.aimlockS then return end
-    if not isAiming() then return end
-    local targetPos = getTargetPos()
-    if targetPos then
-        workspace.CurrentCamera.CFrame = CFrame.lookAt(workspace.CurrentCamera.CFrame.Position, targetPos)
+    local ev = getGunEvent()
+    if ev then
+        pcall(function() ev:FireServer("Shoot", pos) end)
+        return true
     end
-end)
+    return false
+end
 
 task.spawn(function()
-    while task.wait(0.1) do
-        if not FH.classSAutoShoot then continue end
+    while true do
+        task.wait(0.05)
+        if not S.autoShoot then continue end
         if not isAiming() then continue end
-        local targetPos = getTargetPos()
-        if targetPos and GunEvent then
-            if tick() - lastShootTime >= 0.5 then
-                lastShootTime = tick()
-                pcall(function() GunEvent:FireServer("Shoot", targetPos) end)
-            end
-        end
+        if tick() - aimSince < 0.55 then continue end
+        if tick() - lastShot < 0.6 then continue end
+        local pos, char = getTargetPos()
+        if not pos then continue end
+        if not S.wallHack and not hasLOS(char, pos) then continue end
+        lastShot = tick()
+        fireTrigger(pos)
     end
 end)
 
-task.spawn(function()
-    while task.wait(0.1) do
-        if FH.noCooldownActive then
-            local gunGui = LP.PlayerGui:FindFirstChild("GunGui")
-            if gunGui then
-                local aimBtn = gunGui:FindFirstChild("AimButton")
-                if aimBtn and aimBtn:FindFirstChild("CooldownText") then
-                    aimBtn.CooldownText.Text = "0"
+local getups = (debug and debug.getupvalues) or getupvalues
+local setup = (debug and debug.setupvalue) or setupvalue
+
+local function resetCooldown()
+    if not (getconnections and getups and setup) then return end
+    local gui = getGui()
+    local btn = gui and gui:FindFirstChild("AimButton")
+    if not btn then return end
+    local ok, conns = pcall(getconnections, btn.MouseButton1Click)
+    if not ok or not conns then return end
+    for _, c in ipairs(conns) do
+        local f = c.Function
+        if type(f) == "function" then
+            local ok2, ups = pcall(getups, f)
+            if ok2 and ups then
+                for i, v in pairs(ups) do
+                    if type(v) == "number" then
+                        pcall(setup, f, i, 0)
+                    end
                 end
             end
+        end
+    end
+end
+
+task.spawn(function()
+    while true do
+        task.wait(0.2)
+        if S.noCooldown and not isAiming() then
+            pcall(resetCooldown)
         end
     end
 end)
@@ -105,10 +226,10 @@ FH.panel = function()
     origPanel()
     if FH.pestana ~= "Class S" then return end
     local opt = FH.crearOpcion
-    opt("Aimlock", function(v) FH.on.aimlockS = v end)
-    opt("Auto Shoot", function(v) FH.classSAutoShoot = v end)
-    opt("Silent Aim", function(v) FH.silentAimActive = v end)
-    opt("Wall Hack", function(v) FH.wallHack = v end)
-    opt("No Cooldown", function(v) FH.noCooldownActive = v end)
+    opt("Aimlock", function(v) S.aimlock = v; FH.on.aimlockS = v end)
+    opt("Auto Shoot", function(v) S.autoShoot = v; FH.classSAutoShoot = v end)
+    opt("Silent Aim", function(v) S.silentAim = v; FH.silentAimActive = v end)
+    opt("Wall Hack", function(v) S.wallHack = v; FH.wallHack = v end)
+    opt("No Cooldown", function(v) S.noCooldown = v; FH.noCooldownActive = v end)
 end
 FH.p5 = true
