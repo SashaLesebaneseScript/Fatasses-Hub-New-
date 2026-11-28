@@ -9,7 +9,7 @@ FH.TW = game:GetService("TweenService")
 FH.UI = game:GetService("UserInputService")
 FH.SS = game:GetService("SoundService")
 FH.LP = FH.PL.LocalPlayer
-FH.BW, FH.BH = 420, 340
+FH.BW, FH.BH = 440, 350
 FH.musicVolume = 0.15
 
 pcall(function()
@@ -17,23 +17,23 @@ pcall(function()
 end)
 
 FH.C = {
-    bg_dark=Color3.fromRGB(15, 10, 20),
-    bg_panel=Color3.fromRGB(25, 15, 35),
-    bg_card=Color3.fromRGB(40, 20, 55),
-    bg_card_hl=Color3.fromRGB(255, 105, 180),
-    accent=Color3.fromRGB(255, 105, 180),
-    accent2=Color3.fromRGB(219, 112, 147),
-    accent4=Color3.fromRGB(255, 160, 180),
-    text=Color3.fromRGB(255, 240, 245),
-    text_sub=Color3.fromRGB(180, 150, 180),
-    border=Color3.fromRGB(255, 140, 180),
-    success=Color3.fromRGB(120,255,120),
-    danger=Color3.fromRGB(255,50,50)
+    bg_dark = Color3.fromRGB(13, 9, 19),
+    bg_panel = Color3.fromRGB(22, 14, 32),
+    bg_card = Color3.fromRGB(36, 22, 50),
+    bg_card_hl = Color3.fromRGB(255, 105, 180),
+    accent = Color3.fromRGB(255, 105, 180),
+    accent2 = Color3.fromRGB(219, 112, 147),
+    accent3 = Color3.fromRGB(150, 110, 255),
+    accent4 = Color3.fromRGB(255, 160, 180),
+    text = Color3.fromRGB(255, 240, 245),
+    text_sub = Color3.fromRGB(180, 150, 180),
+    border = Color3.fromRGB(255, 140, 180),
+    success = Color3.fromRGB(120, 255, 120),
+    danger = Color3.fromRGB(255, 50, 50)
 }
 FH.est = {}
 FH.on = {}
 
--- FIX 1: ya no se destruyen "RobloxGui" ni "LocalCooldown"
 pcall(function()
     local CoreGui = game:GetService("CoreGui")
     for _, n in ipairs({"FH_Loading", "FatassesHub", "FatosUI", "FatosUILoading"}) do
@@ -46,77 +46,107 @@ end)
 
 local parent = FH.LP:WaitForChild("PlayerGui", 10)
 if not parent then return end
-local C = FH.C
+local C, TW = FH.C, FH.TW
+local WHITE = Color3.new(1, 1, 1)
 
--- FIX 2: se quito ls.Modal (no existe en ScreenGui)
-local ls = Instance.new("ScreenGui")
-ls.Name = "FatosUILoading"
-ls.IgnoreGuiInset = true
-ls.DisplayOrder = 5
-ls.Parent = parent
+local function new(class, props, par)
+    local o = Instance.new(class)
+    for k, v in pairs(props) do o[k] = v end
+    o.Parent = par
+    return o
+end
+local function corner(o, r) return new("UICorner", {CornerRadius = UDim.new(0, r)}, o) end
+local function round(o) return new("UICorner", {CornerRadius = UDim.new(1, 0)}, o) end
+local function stroke(o, col, th, tr)
+    return new("UIStroke", {Color = col, Thickness = th, Transparency = tr, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, o)
+end
+local function grad(o, c0, c1, rot)
+    return new("UIGradient", {Color = ColorSequence.new(c0, c1), Rotation = rot or 0}, o)
+end
+local function tween(o, t, props, style, dir)
+    local tw = TW:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
+    tw:Play()
+    return tw
+end
+local function isPress(i)
+    return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1
+end
+local function isMove(i)
+    return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement
+end
+
+local ls = new("ScreenGui", {Name = "FatosUILoading", IgnoreGuiInset = true, DisplayOrder = 20, ResetOnSpawn = false}, parent)
 FH.ls = ls
 
-local lsFrame = Instance.new("Frame")
-lsFrame.Size = UDim2.new(0, 340, 0, 130)
-lsFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
-lsFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-lsFrame.BackgroundColor3 = C.bg_panel
-lsFrame.BorderSizePixel = 0
-lsFrame.Active = false
-lsFrame.Parent = ls
-Instance.new("UICorner", lsFrame).CornerRadius = UDim.new(0, 16)
+new("Frame", {Name = "Dim", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.5, BorderSizePixel = 0}, ls)
+
+local lsFrame = new("Frame", {
+    Name = "Card", Size = UDim2.new(0, 360, 0, 158), Position = UDim2.new(0.5, 0, 0.5, 0),
+    AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = C.bg_panel, BorderSizePixel = 0, ClipsDescendants = true
+}, ls)
+corner(lsFrame, 18)
+new("UIGradient", {
+    Color = ColorSequence.new({ColorSequenceKeypoint.new(0, C.bg_panel), ColorSequenceKeypoint.new(1, Color3.fromRGB(38, 18, 54))}),
+    Rotation = 120
+}, lsFrame)
+local lsStroke = stroke(lsFrame, WHITE, 2, 0.15)
+grad(lsStroke, C.accent, C.accent3, 45)
 FH.lsFrame = lsFrame
 
-local lsTitle = Instance.new("TextLabel", lsFrame)
-lsTitle.Size = UDim2.new(1, 0, 0.4, 0)
-lsTitle.Position = UDim2.new(0, 0, 0, 15)
-lsTitle.BackgroundTransparency = 1
-lsTitle.Text = "FATASSES HUB"
-lsTitle.TextColor3 = C.accent
-lsTitle.Font = Enum.Font.GothamBlack
-lsTitle.TextScaled = true
+local lsTitle = new("TextLabel", {
+    Size = UDim2.new(1, 0, 0, 40), Position = UDim2.new(0, 0, 0, 16), BackgroundTransparency = 1,
+    Text = "FATASSES HUB", TextColor3 = WHITE, Font = Enum.Font.GothamBlack, TextSize = 30
+}, lsFrame)
+grad(lsTitle, C.accent, C.accent3, 0)
 
-local lsText = Instance.new("TextLabel", lsFrame)
-lsText.Size = UDim2.new(1, 0, 0.2, 0)
-lsText.Position = UDim2.new(0, 0, 0.4, 0)
-lsText.BackgroundTransparency = 1
-lsText.Text = "Loading..."
-lsText.TextColor3 = C.text
-lsText.Font = Enum.Font.GothamBold
-lsText.TextScaled = true
+new("TextLabel", {
+    Size = UDim2.new(1, 0, 0, 14), Position = UDim2.new(0, 0, 0, 54), BackgroundTransparency = 1,
+    Text = "BETA VERSION", TextColor3 = C.text_sub, Font = Enum.Font.GothamBold, TextSize = 11
+}, lsFrame)
+
+local lsText = new("TextLabel", {
+    Size = UDim2.new(1, 0, 0, 20), Position = UDim2.new(0, 0, 0, 80), BackgroundTransparency = 1,
+    Text = "Loading...", TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 14
+}, lsFrame)
 FH.lsText = lsText
 
-local barBg = Instance.new("Frame", lsFrame)
-barBg.Size = UDim2.new(0.8, 0, 0, 14)
-barBg.Position = UDim2.new(0.1, 0, 0.75, 0)
-barBg.BackgroundColor3 = C.bg_dark
-barBg.BorderSizePixel = 0
-Instance.new("UICorner", barBg).CornerRadius = UDim.new(1, 0)
+local barBg = new("Frame", {Size = UDim2.new(0.84, 0, 0, 10), Position = UDim2.new(0.08, 0, 0, 110), BackgroundColor3 = C.bg_dark, BorderSizePixel = 0}, lsFrame)
+round(barBg)
+stroke(barBg, C.border, 1, 0.7)
 
-local barFill = Instance.new("Frame", barBg)
-barFill.Size = UDim2.new(0, 0, 1, 0)
-barFill.BackgroundColor3 = C.accent
-barFill.BorderSizePixel = 0
-Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
+local barFill = new("Frame", {Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = WHITE, BorderSizePixel = 0}, barBg)
+round(barFill)
+local barGrad = new("UIGradient", {
+    Color = ColorSequence.new({ColorSequenceKeypoint.new(0, C.accent), ColorSequenceKeypoint.new(0.5, C.accent3), ColorSequenceKeypoint.new(1, C.accent)})
+}, barFill)
 FH.lsFill = barFill
 
-local barGradient = Instance.new("UIGradient", barFill)
-barGradient.Color = ColorSequence.new(Color3.fromRGB(255, 105, 180), Color3.fromRGB(147, 112, 219))
-barGradient.Rotation = 0
+local lsPct = new("TextLabel", {
+    Size = UDim2.new(0.84, 0, 0, 14), Position = UDim2.new(0.08, 0, 0, 126), BackgroundTransparency = 1,
+    Text = "0%", TextColor3 = C.text_sub, Font = Enum.Font.GothamBold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Right
+}, lsFrame)
+barFill:GetPropertyChangedSignal("Size"):Connect(function()
+    lsPct.Text = math.floor(barFill.Size.X.Scale * 100 + 0.5) .. "%"
+end)
 
 task.spawn(function()
     while lsFrame.Parent do
-        FH.TW:Create(lsTitle, TweenInfo.new(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {TextTransparency = 0.5}):Play()
-        FH.TW:Create(lsFrame, TweenInfo.new(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Position = UDim2.new(0.5, 0, 0.5, -5)}):Play()
-        task.wait(1.5)
-        FH.TW:Create(lsTitle, TweenInfo.new(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {TextTransparency = 0}):Play()
-        FH.TW:Create(lsFrame, TweenInfo.new(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Position = UDim2.new(0.5, 0, 0.5, 0)}):Play()
-        task.wait(1.5)
+        tween(lsStroke, 1.2, {Transparency = 0.65}, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        task.wait(1.2)
+        tween(lsStroke, 1.2, {Transparency = 0.1}, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+        task.wait(1.2)
+    end
+end)
+task.spawn(function()
+    while barFill.Parent do
+        barGrad.Offset = Vector2.new(-1, 0)
+        tween(barGrad, 1.4, {Offset = Vector2.new(1, 0)}, Enum.EasingStyle.Linear)
+        task.wait(1.4)
     end
 end)
 
 FH.SND = {button="rbxassetid://9119717523",tab_switch="rbxassetid://14133663945",toggle_on="rbxassetid://9119717523",toggle_off="rbxassetid://103866342467024",hover="rbxassetid://14133663945"}
-FH.sfx = function(n, v, p) 
+FH.sfx = function(n, v, p)
     local id = FH.SND[n]
     if not id then return end
     local s = Instance.new("Sound")
@@ -128,283 +158,219 @@ FH.sfx = function(n, v, p)
     s.Ended:Connect(function() s:Destroy() end)
 end
 
--- FIX 2: se quito sg.Modal (no existe en ScreenGui)
-local sg = Instance.new("ScreenGui")
-sg.Name = "FatosUI" 
-sg.ResetOnSpawn = false
-sg.IgnoreGuiInset = true
-sg.DisplayOrder = 10
-sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-sg.Enabled = false
-sg.Parent = parent
+local sg = new("ScreenGui", {
+    Name = "FatosUI", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 10,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = false
+}, parent)
 FH.sg = sg
 
-local us = Instance.new("UIScale")
-us.Name = "GlobalScale"
-us.Parent = sg
+local us = new("UIScale", {Name = "GlobalScale"}, sg)
 FH.us = us
-
-local cam = workspace.CurrentCamera
-if cam then 
+local function updateScale()
+    local cam = workspace.CurrentCamera
+    if not cam then return end
     local vp = cam.ViewportSize
-    us.Scale = math.clamp(math.min(vp.X/(FH.BW+40), vp.Y/(FH.BH+40)), 0.5, 1.3)
+    us.Scale = math.clamp(math.min(vp.X / (FH.BW + 40), vp.Y / (FH.BH + 40)), 0.5, 1.3)
+end
+updateScale()
+if workspace.CurrentCamera then
+    workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
 end
 
-local fr = Instance.new("Frame")
-fr.Name = "Main"
-fr.Size = UDim2.new(0, 0, 0, 0)
-fr.Position = UDim2.new(.5, 0, .5, 0)
-fr.AnchorPoint = Vector2.new(.5, .5)
-fr.BackgroundColor3 = C.bg_panel
-fr.BorderSizePixel = 0
-fr.Active = false
-fr.ClipsDescendants = true
-fr.Visible = false
-fr.Parent = sg
+local fr = new("Frame", {
+    Name = "Main", Size = UDim2.new(0, 0, 0, 0), Position = UDim2.new(.5, 0, .5, 0), AnchorPoint = Vector2.new(.5, .5),
+    BackgroundColor3 = C.bg_panel, BorderSizePixel = 0, ClipsDescendants = true, Visible = false
+}, sg)
 FH.fr = fr
+corner(fr, 18)
+new("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, C.bg_panel),
+        ColorSequenceKeypoint.new(.5, Color3.fromRGB(34, 16, 48)),
+        ColorSequenceKeypoint.new(1, C.bg_dark)
+    }),
+    Rotation = 135
+}, fr)
+local frStroke = stroke(fr, WHITE, 2, 0.1)
+grad(frStroke, C.accent, C.accent3, 45)
 
-Instance.new("UICorner", fr).CornerRadius = UDim.new(0, 16)
-local gr = Instance.new("UIGradient", fr)
-gr.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, C.bg_panel),
-    ColorSequenceKeypoint.new(.5, Color3.fromRGB(35, 15, 45)),
-    ColorSequenceKeypoint.new(1, C.bg_dark)
-})
-gr.Rotation = 135
-local stk = Instance.new("UIStroke", fr)
-stk.Color = C.accent
-stk.Thickness = 2
-stk.Transparency = .1
+local tb = new("Frame", {Name = "Header", Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = C.bg_dark, BackgroundTransparency = 0.1, BorderSizePixel = 0, Active = true}, fr)
+local hLine = new("Frame", {Size = UDim2.new(1, 0, 0, 2), Position = UDim2.new(0, 0, 1, -2), BackgroundColor3 = WHITE, BorderSizePixel = 0}, tb)
+grad(hLine, C.accent, C.accent3, 0)
 
-local tb = Instance.new("Frame", fr)
-tb.Size = UDim2.new(1, 0, 0, 50)
-tb.BackgroundColor3 = C.bg_dark
-tb.BackgroundTransparency = .2
-tb.BorderSizePixel = 0
-tb.Active = true
-tb.ClipsDescendants = true
-Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 16)
+local tl = new("TextLabel", {
+    Size = UDim2.new(0, 160, 1, 0), Position = UDim2.new(0, 16, 0, 0), BackgroundTransparency = 1,
+    Text = "FATASSES HUB", TextColor3 = WHITE, Font = Enum.Font.GothamBlack, TextSize = 19, TextXAlignment = Enum.TextXAlignment.Left
+}, tb)
+grad(tl, C.accent, C.accent3, 0)
 
-local tl = Instance.new("TextLabel", tb)
-tl.Size = UDim2.new(0, 200, 1, 0)
-tl.Position = UDim2.new(0, 20, 0, 0)
-tl.BackgroundTransparency = 1
-tl.Text = "FATASSES HUB"
-tl.TextColor3 = C.accent
-tl.TextScaled = true
-tl.Font = Enum.Font.GothamBlack
-tl.TextXAlignment = Enum.TextXAlignment.Left
+local pill = new("Frame", {Size = UDim2.new(0, 48, 0, 18), Position = UDim2.new(0, 168, 0.5, -9), BackgroundColor3 = C.accent, BackgroundTransparency = 0.8, BorderSizePixel = 0}, tb)
+round(pill)
+stroke(pill, C.accent, 1, 0.3)
+new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "BETA", TextColor3 = C.accent4, Font = Enum.Font.GothamBold, TextSize = 10}, pill)
 
-local beta = Instance.new("TextLabel", tb)
-beta.Size = UDim2.new(0, 100, 1, 0)
-beta.Position = UDim2.new(0, 175, 0, 0)
-beta.BackgroundTransparency = 1
-beta.Text = "BETA VERSION"
-beta.TextColor3 = C.text_sub
-beta.TextScaled = true
-beta.Font = Enum.Font.GothamBold
-beta.TextXAlignment = Enum.TextXAlignment.Left
+local cb = new("TextButton", {
+    Size = UDim2.new(0, 28, 0, 28), Position = UDim2.new(1, -40, 0.5, -14), BackgroundColor3 = C.bg_card,
+    Text = "X", TextColor3 = C.text, Font = Enum.Font.GothamBlack, TextSize = 14, BorderSizePixel = 0, AutoButtonColor = false
+}, tb)
+round(cb)
+cb.MouseEnter:Connect(function() tween(cb, 0.15, {BackgroundColor3 = C.danger}) end)
+cb.MouseLeave:Connect(function() tween(cb, 0.15, {BackgroundColor3 = C.bg_card}) end)
 
-local cb = Instance.new("TextButton", tb)
-cb.Size = UDim2.new(0, 30, 0, 30)
-cb.Position = UDim2.new(1, -45, .5, -15)
-cb.BackgroundColor3 = C.accent2
-cb.Text = "X"
-cb.TextColor3 = Color3.fromRGB(255, 255, 255)
-cb.TextScaled = true
-cb.Font = Enum.Font.GothamBlack
-cb.BorderSizePixel = 0
-cb.AutoButtonColor = false
-Instance.new("UICorner", cb).CornerRadius = UDim.new(1, 0)
+local busy = false
+local function setOpen(open)
+    if busy then return end
+    busy = true
+    task.spawn(function()
+        if open then
+            fr.Position = UDim2.new(0.5, 0, 0.5, 0)
+            fr.Size = UDim2.new(0, 0, 0, 0)
+            fr.Visible = true
+            tween(fr, 0.35, {Size = UDim2.new(0, FH.BW, 0, FH.BH)}, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+            task.wait(0.35)
+        else
+            tween(fr, 0.25, {Size = UDim2.new(0, 0, 0, 0)}, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+            task.wait(0.25)
+            fr.Visible = false
+        end
+        busy = false
+    end)
+end
+FH.setOpen = setOpen
+
 cb.MouseButton1Click:Connect(function()
     FH.sfx("button", 1, 1.2)
-    FH.TW:Create(fr, TweenInfo.new(0.3, Enum.EasingStyle.Back), {Size = UDim2.new(0,0,0,0)}):Play()
-    task.wait(0.3)
-    fr.Visible = false 
+    setOpen(false)
 end)
 
 local drag, ds, sp = false, nil, nil
 tb.InputBegan:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then 
-        drag = true
-        ds = i.Position
-        sp = fr.Position 
-    end 
+    if isPress(i) then drag = true; ds = i.Position; sp = fr.Position end
 end)
 tb.InputEnded:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then 
-        drag = false 
-    end 
+    if isPress(i) then drag = false end
 end)
 FH.UI.InputChanged:Connect(function(i)
-    if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
-        local s = us.Scale
-        if s <= 0 then s = 1 end
+    if drag and isMove(i) then
+        local s = us.Scale > 0 and us.Scale or 1
         local d = (i.Position - ds) / s
-        local newX = sp.X.Offset + d.X
-        local newY = sp.Y.Offset + d.Y
-        
-        local vp = workspace.CurrentCamera.ViewportSize
-        newX = math.clamp(newX, -FH.BW/2, vp.X - FH.BW/2)
-        newY = math.clamp(newY, -FH.BH/2, vp.Y - FH.BH/2)
-        
-        fr.Position = UDim2.new(sp.X.Scale, newX, sp.Y.Scale, newY)
-    end 
+        local cam = workspace.CurrentCamera
+        local vp = cam and (cam.ViewportSize / s) or Vector2.new(800, 600)
+        local limX, limY = vp.X / 2 - 40, vp.Y / 2 - 30
+        fr.Position = UDim2.new(sp.X.Scale, math.clamp(sp.X.Offset + d.X, -limX, limX), sp.Y.Scale, math.clamp(sp.Y.Offset + d.Y, -limY, limY))
+    end
 end)
 
-local sb = Instance.new("ScrollingFrame", fr)
-sb.Size = UDim2.new(0, 120, 1, -65)
-sb.Position = UDim2.new(0, 10, 0, 55)
-sb.BackgroundColor3 = C.bg_dark
-sb.BackgroundTransparency = .4
-sb.BorderSizePixel = 0
-sb.ScrollBarThickness = 2
-sb.CanvasSize = UDim2.new(0, 0, 0, 0)
-sb.AutomaticCanvasSize = Enum.AutomaticSize.Y
-sb.Active = false
-Instance.new("UICorner", sb).CornerRadius = UDim.new(0, 12)
-local sl = Instance.new("UIListLayout", sb)
-sl.Padding = UDim.new(0, 6)
-sl.HorizontalAlignment = Enum.HorizontalAlignment.Center
+local sb = new("ScrollingFrame", {
+    Name = "Tabs", Size = UDim2.new(0, 116, 1, -58), Position = UDim2.new(0, 8, 0, 52), BackgroundColor3 = C.bg_dark,
+    BackgroundTransparency = 0.35, BorderSizePixel = 0, ScrollBarThickness = 0, CanvasSize = UDim2.new(0, 0, 0, 0),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y
+}, fr)
+corner(sb, 12)
+new("UIPadding", {PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6)}, sb)
+new("UIListLayout", {Padding = UDim.new(0, 5), HorizontalAlignment = Enum.HorizontalAlignment.Center}, sb)
 FH.sb = sb
 
-local pn = Instance.new("Frame", fr)
-pn.Size = UDim2.new(1, -145, 1, -65)
-pn.Position = UDim2.new(0, 135, 0, 55)
-pn.BackgroundColor3 = C.bg_dark
-pn.BackgroundTransparency = .4
-pn.BorderSizePixel = 0
-pn.Active = false
-Instance.new("UICorner", pn).CornerRadius = UDim.new(0, 12)
+local pn = new("Frame", {Name = "Panel", Size = UDim2.new(1, -140, 1, -58), Position = UDim2.new(0, 132, 0, 52), BackgroundColor3 = C.bg_dark, BackgroundTransparency = 0.35, BorderSizePixel = 0}, fr)
+corner(pn, 12)
 FH.pn = pn
 
-local oc = Instance.new("ScrollingFrame", pn)
-oc.Size = UDim2.new(1, -10, 1, -10)
-oc.Position = UDim2.new(0, 5, 0, 5)
-oc.BackgroundTransparency = 1
-oc.BorderSizePixel = 0
-oc.ScrollBarThickness = 3
-oc.CanvasSize = UDim2.new(0, 0, 0, 0)
-oc.AutomaticCanvasSize = Enum.AutomaticSize.Y
+local pnTitle = new("TextLabel", {
+    Size = UDim2.new(1, -24, 0, 22), Position = UDim2.new(0, 12, 0, 6), BackgroundTransparency = 1,
+    Text = "ESP", TextColor3 = C.accent, Font = Enum.Font.GothamBlack, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Left
+}, pn)
+local pnLine = new("Frame", {Size = UDim2.new(1, -24, 0, 1), Position = UDim2.new(0, 12, 0, 30), BackgroundColor3 = C.border, BackgroundTransparency = 0.7, BorderSizePixel = 0}, pn)
+
+local oc = new("ScrollingFrame", {
+    Name = "Options", Size = UDim2.new(1, -12, 1, -42), Position = UDim2.new(0, 6, 0, 36), BackgroundTransparency = 1,
+    BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = C.accent, CanvasSize = UDim2.new(0, 0, 0, 0),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y
+}, pn)
+new("UIListLayout", {Padding = UDim.new(0, 7)}, oc)
+new("UIPadding", {PaddingRight = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4)}, oc)
 FH.oc = oc
 
-local ol = Instance.new("UIListLayout", oc)
-ol.Padding = UDim.new(0, 8)
-
 FH.animar = function(obj)
-    local base = obj.Size
+    local st = obj:FindFirstChildOfClass("UIStroke")
+    local baseBg = obj.BackgroundTransparency
+    local baseSt = st and st.Transparency
     obj.MouseEnter:Connect(function()
-        FH.TW:Create(obj, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {Size = base + UDim2.new(0, 6, 0, 6)}):Play()
-        pcall(function() FH.sfx("hover", 0.35, 1) end)
+        if baseBg < 1 then tween(obj, 0.12, {BackgroundTransparency = math.max(0, baseBg - 0.12)}) end
+        if st then tween(st, 0.12, {Transparency = math.max(0, baseSt - 0.3)}) end
+        pcall(FH.sfx, "hover", 0.2, 1)
     end)
     obj.MouseLeave:Connect(function()
-        FH.TW:Create(obj, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {Size = base}):Play()
+        if baseBg < 1 then tween(obj, 0.12, {BackgroundTransparency = baseBg}) end
+        if st then tween(st, 0.12, {Transparency = baseSt}) end
     end)
 end
 
+FH.crearSeccion = function(titulo)
+    local l = new("TextLabel", {
+        Size = UDim2.new(1, -6, 0, 18), BackgroundTransparency = 1, Text = string.upper(titulo), TextColor3 = C.text_sub,
+        Font = Enum.Font.GothamBold, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left
+    }, oc)
+    new("UIPadding", {PaddingLeft = UDim.new(0, 4)}, l)
+end
+
 FH.crearOpcion = function(nombre, cb)
-    local o = Instance.new("Frame", oc)
-    o.Size = UDim2.new(1, 0, 0, 44)
-    o.BackgroundColor3 = C.bg_card
-    o.BackgroundTransparency = .2
-    o.BorderSizePixel = 0
-    o.ClipsDescendants = true
-    Instance.new("UICorner", o).CornerRadius = UDim.new(0, 10)
-    local s = Instance.new("UIStroke", o)
-    s.Color = C.border
-    s.Thickness = 1
-    s.Transparency = .4
-    
-    local l = Instance.new("TextLabel", o)
-    l.Size = UDim2.new(1, -70, 1, 0)
-    l.Position = UDim2.new(0, 15, 0, 0)
-    l.BackgroundTransparency = 1
-    l.Text = nombre
-    l.TextColor3 = C.text
-    l.TextScaled = true
-    l.Font = Enum.Font.GothamBold
-    l.TextXAlignment = Enum.TextXAlignment.Left
-    l.TextWrapped = true
-    
-    local tb2 = Instance.new("TextButton", o)
-    tb2.Size = UDim2.new(0, 48, 0, 26)
-    tb2.Position = UDim2.new(1, -60, .5, -13)
-    tb2.BackgroundColor3 = C.bg_dark
-    tb2.Text = ""
-    tb2.BorderSizePixel = 0
-    tb2.AutoButtonColor = false
-    Instance.new("UICorner", tb2).CornerRadius = UDim.new(1, 0)
-    
-    local ts = Instance.new("UIStroke", tb2)
-    ts.Color = C.border
-    ts.Thickness = 1.5
-    ts.Transparency = .2
-    
-    local grad = Instance.new("UIGradient", tb2)
-    grad.Color = ColorSequence.new(Color3.fromRGB(60, 30, 70), Color3.fromRGB(40, 20, 50))
-    
-    local b = Instance.new("Frame", tb2)
-    b.Size = UDim2.new(0, 20, 0, 20)
-    b.Position = UDim2.new(0, 3, .5, -10)
-    b.BackgroundColor3 = C.text_sub
-    b.BorderSizePixel = 0
-    Instance.new("UICorner", b).CornerRadius = UDim.new(1, 0)
-    
+    local o = new("Frame", {Size = UDim2.new(1, -6, 0, 42), BackgroundColor3 = C.bg_card, BackgroundTransparency = 0.15, BorderSizePixel = 0}, oc)
+    corner(o, 10)
+    local s = stroke(o, C.border, 1, 0.65)
+
+    local hit = new("TextButton", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false}, o)
+    local l = new("TextLabel", {
+        Size = UDim2.new(1, -76, 1, 0), Position = UDim2.new(0, 14, 0, 0), BackgroundTransparency = 1, Text = nombre,
+        TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true
+    }, hit)
+
+    local sw = new("Frame", {Size = UDim2.new(0, 44, 0, 22), Position = UDim2.new(1, -56, 0.5, -11), BackgroundColor3 = C.bg_dark, BorderSizePixel = 0}, hit)
+    round(sw)
+    local sws = stroke(sw, C.border, 1.5, 0.3)
+    local knob = new("Frame", {Size = UDim2.new(0, 16, 0, 16), Position = UDim2.new(0, 3, 0.5, -8), BackgroundColor3 = C.text_sub, BorderSizePixel = 0}, sw)
+    round(knob)
+
     local es = FH.est[nombre] or false
-    
-    local function setV(a, an)
-        local t = an and .3 or 0
-        local i = TweenInfo.new(t, an and Enum.EasingStyle.Back or Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
-        if a then
-            FH.TW:Create(b, i, {Position = UDim2.new(0, 25, .5, -10), BackgroundColor3 = C.accent, Size = UDim2.new(0, 22, 0, 22)}):Play()
-            FH.TW:Create(tb2, i, {BackgroundColor3 = C.accent2}):Play()
-            FH.TW:Create(ts, i, {Color = C.accent, Transparency = 0}):Play()
-            grad.Color = ColorSequence.new(C.accent2, C.accent)
-        else
-            FH.TW:Create(b, i, {Position = UDim2.new(0, 3, .5, -10), BackgroundColor3 = C.text_sub, Size = UDim2.new(0, 20, 0, 20)}):Play()
-            FH.TW:Create(tb2, i, {BackgroundColor3 = C.bg_dark}):Play()
-            FH.TW:Create(ts, i, {Color = C.border, Transparency = .2}):Play()
-            grad.Color = ColorSequence.new(Color3.fromRGB(60, 30, 70), Color3.fromRGB(40, 20, 50))
-        end
+
+    local function setV(on, animated)
+        local t = animated and 0.22 or 0
+        tween(knob, t, {Position = on and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8), BackgroundColor3 = on and WHITE or C.text_sub})
+        tween(sw, t, {BackgroundColor3 = on and C.accent or C.bg_dark})
+        tween(sws, t, {Color = on and C.accent or C.border, Transparency = on and 0 or 0.3})
+        tween(s, t, {Color = on and C.accent or C.border, Transparency = on and 0.35 or 0.65})
     end
     setV(es, false)
-    
-    local function tg()
+
+    hit.MouseButton1Click:Connect(function()
         es = not es
         FH.est[nombre] = es
         setV(es, true)
         FH.sfx(es and "toggle_on" or "toggle_off")
         if cb then pcall(cb, es) end
-    end
-    tb2.MouseButton1Click:Connect(tg)
-    l.InputBegan:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then 
-            tg() 
-        end 
     end)
-    FH.animar(tb2)
+    hit.MouseEnter:Connect(function() tween(o, 0.12, {BackgroundTransparency = 0.05}) end)
+    hit.MouseLeave:Connect(function() tween(o, 0.12, {BackgroundTransparency = 0.15}) end)
 end
 
 FH.crearBotonAccion = function(nombre, onFire)
-    local b = Instance.new("TextButton", oc)
-    b.Size = UDim2.new(1, 0, 0, 34)
-    b.BackgroundColor3 = C.bg_card
-    b.BackgroundTransparency = .2
-    b.Text = ""
-    b.BorderSizePixel = 0
-    b.AutoButtonColor = false
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 10)
-    local l = Instance.new("TextLabel", b)
-    l.Size = UDim2.new(1, -16, 1, 0)
-    l.Position = UDim2.new(0, 14, 0, 0)
-    l.BackgroundTransparency = 1
-    l.Text = nombre
-    l.TextColor3 = C.text
-    l.TextScaled = true
-    l.Font = Enum.Font.GothamBold
-    l.TextXAlignment = Enum.TextXAlignment.Left
+    local b = new("TextButton", {
+        Size = UDim2.new(1, -6, 0, 38), BackgroundColor3 = C.bg_card, BackgroundTransparency = 0.15, Text = "",
+        BorderSizePixel = 0, AutoButtonColor = false
+    }, oc)
+    corner(b, 10)
+    stroke(b, C.border, 1, 0.65)
+    new("TextLabel", {
+        Size = UDim2.new(1, -50, 1, 0), Position = UDim2.new(0, 14, 0, 0), BackgroundTransparency = 1, Text = nombre,
+        TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left
+    }, b)
+    new("TextLabel", {
+        Size = UDim2.new(0, 24, 1, 0), Position = UDim2.new(1, -34, 0, 0), BackgroundTransparency = 1, Text = ">",
+        TextColor3 = C.accent, Font = Enum.Font.GothamBlack, TextSize = 16
+    }, b)
     b.MouseButton1Click:Connect(function()
         FH.sfx("button", 2, 1.3)
+        b.BackgroundColor3 = C.accent
+        tween(b, 0.3, {BackgroundColor3 = C.bg_card})
         pcall(onFire)
     end)
     FH.animar(b)
@@ -416,180 +382,156 @@ FH.tabs = tabs
 FH.pestana = "ESP"
 
 local function mkTab(n)
-    local t = Instance.new("TextButton", FH.sb)
-    t.Size = UDim2.new(1, -10, 0, 36)
-    t.BackgroundColor3 = C.bg_card
-    t.BackgroundTransparency = .2
-    t.Text = ""
-    t.BorderSizePixel = 0
-    t.AutoButtonColor = false
-    Instance.new("UICorner", t).CornerRadius = UDim.new(0, 10)
-    
-    local l = Instance.new("TextLabel", t)
-    l.Size = UDim2.new(1, 0, 1, 0)
-    l.BackgroundTransparency = 1
-    l.Text = n
-    l.TextColor3 = C.text
-    l.TextScaled = true
-    l.Font = Enum.Font.GothamBold
-    l.TextXAlignment = Enum.TextXAlignment.Center
-    l.TextYAlignment = Enum.TextYAlignment.Center
-    
-    local ck = false
-    local function setSt(s) 
-        if s == "sel" then 
-            t.BackgroundColor3 = C.accent
-            t.BackgroundTransparency = 0 
-            l.TextColor3 = Color3.fromRGB(255, 255, 255)
-        else 
-            t.BackgroundColor3 = C.bg_card
-            t.BackgroundTransparency = .2 
-            l.TextColor3 = C.text
-        end 
+    local t = new("TextButton", {
+        Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = C.bg_card, BackgroundTransparency = 0.25,
+        Text = "", BorderSizePixel = 0, AutoButtonColor = false
+    }, FH.sb)
+    corner(t, 10)
+    local tg = new("UIGradient", {Color = ColorSequence.new(C.accent, C.accent3), Rotation = 0, Enabled = false}, t)
+    local ind = new("Frame", {Size = UDim2.new(0, 3, 0, 16), Position = UDim2.new(0, 5, 0.5, -8), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0}, t)
+    round(ind)
+    local l = new("TextLabel", {
+        Size = UDim2.new(1, -18, 1, 0), Position = UDim2.new(0, 16, 0, 0), BackgroundTransparency = 1, Text = n,
+        TextColor3 = C.text_sub, Font = Enum.Font.GothamBold, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left
+    }, t)
+
+    local selected, ck = false, false
+    local function setSt(s)
+        selected = (s == "sel")
+        tg.Enabled = selected
+        t.BackgroundColor3 = selected and WHITE or C.bg_card
+        tween(t, 0.15, {BackgroundTransparency = selected and 0 or 0.25})
+        tween(l, 0.15, {TextColor3 = selected and WHITE or C.text_sub})
+        tween(ind, 0.15, {BackgroundTransparency = selected and 0 or 1})
     end
-    
-    t.MouseButton1Click:Connect(function() 
+
+    t.MouseButton1Click:Connect(function()
         if ck or FH.pestana == n then return end
         ck = true
         FH.sfx("tab_switch", 2, 1)
         if tabs[FH.pestana] then tabs[FH.pestana].S("dese") end
         FH.pestana = n
+        pnTitle.Text = string.upper(n)
         setSt("sel")
         task.spawn(function() pcall(FH.panel) end)
         task.delay(.3, function() ck = false end)
     end)
-    
-    FH.animar(t)
+    t.MouseEnter:Connect(function()
+        if not selected then tween(t, 0.12, {BackgroundTransparency = 0.1}) end
+    end)
+    t.MouseLeave:Connect(function()
+        if not selected then tween(t, 0.12, {BackgroundTransparency = 0.25}) end
+    end)
+
     tabs[n] = {S = setSt}
 end
 
 for _, n in ipairs(TABS) do mkTab(n) end
 if tabs["ESP"] then tabs["ESP"].S("sel") end
+pnTitle.Text = "ESP"
 
-FH.getExperiment = function() 
-    for _, p in ipairs(FH.PL:GetPlayers()) do 
-        if p.Character then 
+FH.getExperiment = function()
+    for _, p in ipairs(FH.PL:GetPlayers()) do
+        if p.Character then
             local exp = p.Character:FindFirstChild("Experiment")
-            if exp and exp.Value == true then return p end 
-        end 
+            if exp and exp.Value == true then return p end
+        end
     end
-    return nil 
+    return nil
 end
 
-FH.isKiller = function(m) 
+FH.isKiller = function(m)
     local exp = FH.getExperiment()
-    return exp and exp.Character == m 
+    return exp and exp.Character == m
 end
 
-FH.nearest = function(maxD) 
+FH.nearest = function(maxD)
     maxD = maxD or math.huge
     local mc = FH.LP.Character
     if not mc then return nil end
     local mh = mc:FindFirstChild("HumanoidRootPart")
     if not mh then return nil end
     local b, bd = nil, maxD
-    for _, p in ipairs(FH.PL:GetPlayers()) do 
+    for _, p in ipairs(FH.PL:GetPlayers()) do
         if p ~= FH.LP and p.Character then
             local ch = p.Character
             local h = ch:FindFirstChildOfClass("Humanoid")
             local hr = ch:FindFirstChild("HumanoidRootPart")
-            if h and h.Health > 0 and hr then 
+            if h and h.Health > 0 and hr then
                 local d = (mh.Position - hr.Position).Magnitude
-                if d < bd then 
+                if d < bd then
                     bd = d
-                    b = {Player=p, Char=ch, HRP=hr} 
-                end 
-            end 
-        end 
-    end 
-    return b 
+                    b = {Player = p, Char = ch, HRP = hr}
+                end
+            end
+        end
+    end
+    return b
 end
 
-FH.injPlayer = function(maxD) 
+FH.injPlayer = function(maxD)
     maxD = maxD or 9999
     local mc = FH.LP.Character
     if not mc then return nil end
     local mh = mc:FindFirstChild("HumanoidRootPart")
     if not mh then return nil end
     local b, bd = nil, maxD
-    for _, p in ipairs(FH.PL:GetPlayers()) do 
+    for _, p in ipairs(FH.PL:GetPlayers()) do
         if p ~= FH.LP and p.Character then
             local ch = p.Character
             local h = ch:FindFirstChildOfClass("Humanoid")
             local hr = ch:FindFirstChild("HumanoidRootPart")
-            if h and hr and h.Health > 0 and h.Health < h.MaxHealth then 
+            if h and hr and h.Health > 0 and h.Health < h.MaxHealth then
                 local ex = p:FindFirstChild("Experiment")
-                if not (ex and ex.Value == true) then 
+                if not (ex and ex.Value == true) then
                     local d = (mh.Position - hr.Position).Magnitude
-                    if d < bd then 
+                    if d < bd then
                         bd = d
-                        b = p 
-                    end 
-                end 
-            end 
-        end 
-    end 
-    return b 
+                        b = p
+                    end
+                end
+            end
+        end
+    end
+    return b
 end
 
 FH.panel = function()
-    for _, h in ipairs(FH.oc:GetChildren()) do 
-        if not h:IsA("UIListLayout") then h:Destroy() end 
+    for _, h in ipairs(FH.oc:GetChildren()) do
+        if not (h:IsA("UIListLayout") or h:IsA("UIPadding")) then h:Destroy() end
     end
 end
 
-local th = Instance.new("Frame")
-th.Size = UDim2.new(0, 60, 0, 60)
-th.Position = UDim2.new(0, 20, 0, 60)
-th.BackgroundTransparency = 1
-th.Parent = sg
+local orb = new("Frame", {Name = "Toggle", Size = UDim2.new(0, 52, 0, 52), Position = UDim2.new(0, 14, 0, 120), BackgroundColor3 = WHITE, BorderSizePixel = 0}, sg)
+round(orb)
+grad(orb, C.accent, C.accent3, 45)
+stroke(orb, WHITE, 2, 0.55)
+new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "FH", TextColor3 = WHITE, Font = Enum.Font.GothamBlack, TextSize = 20}, orb)
+local obtn = new("TextButton", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false}, orb)
 
-local tbtn = Instance.new("TextButton", th)
-tbtn.Size = UDim2.new(1, 0, 1, 0)
-tbtn.BackgroundColor3 = C.accent
-tbtn.Text = "Z"
-tbtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-tbtn.TextScaled = true
-tbtn.Font = Enum.Font.GothamBlack
-tbtn.BorderSizePixel = 0
-tbtn.AutoButtonColor = false
-Instance.new("UICorner", tbtn).CornerRadius = UDim.new(1, 0)
-
-local stBtn = Instance.new("UIStroke", tbtn)
-stBtn.Color = C.accent2
-stBtn.Thickness = 2
-
-task.spawn(function() 
-    while th.Parent do 
-        FH.TW:Create(tbtn, TweenInfo.new(0.8, Enum.EasingStyle.Sine), {Size = UDim2.new(1.1, 0, 1.1, 0)}):Play()
-        task.wait(0.8)
-        FH.TW:Create(tbtn, TweenInfo.new(0.8, Enum.EasingStyle.Sine), {Size = UDim2.new(1, 0, 1, 0)}):Play()
-        task.wait(0.8) 
-    end 
+local dragB, dStart, bStart, moved = false, nil, nil, false
+obtn.InputBegan:Connect(function(i)
+    if isPress(i) then dragB = true; moved = false; dStart = i.Position; bStart = orb.Position end
 end)
-
-local isOpen = false
-local isAnimating = false
-
-tbtn.MouseButton1Click:Connect(function() 
-    if isAnimating then return end
-    isAnimating = true
-    FH.sfx("button", 1, 1.2) 
-    
-    if isOpen then
-        FH.TW:Create(fr, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In), {Size = UDim2.new(0,0,0,0)}):Play()
-        task.wait(0.3)
-        fr.Visible = false
-        isOpen = false
-    else
-        fr.Position = UDim2.new(0.5, 0, 0.5, 0)
-        fr.Visible = true
-        fr.Size = UDim2.new(0,0,0,0)
-        FH.TW:Create(fr, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = UDim2.new(0, FH.BW, 0, FH.BH)}):Play()
-        isOpen = true
+obtn.InputEnded:Connect(function(i)
+    if isPress(i) then dragB = false end
+end)
+FH.UI.InputChanged:Connect(function(i)
+    if dragB and isMove(i) then
+        local d = i.Position - dStart
+        if d.Magnitude > 8 then moved = true end
+        if moved then
+            local s = us.Scale > 0 and us.Scale or 1
+            local cam = workspace.CurrentCamera
+            local vp = cam and (cam.ViewportSize / s) or Vector2.new(800, 600)
+            orb.Position = UDim2.new(0, math.clamp(bStart.X.Offset + d.X / s, 0, vp.X - 52), 0, math.clamp(bStart.Y.Offset + d.Y / s, 0, vp.Y - 52))
+        end
     end
-    task.wait(0.4)
-    isAnimating = false
+end)
+obtn.MouseButton1Click:Connect(function()
+    if moved then return end
+    FH.sfx("button", 1, 1.2)
+    setOpen(not fr.Visible)
 end)
 
 FH.panel()
