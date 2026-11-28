@@ -542,12 +542,13 @@ th.Position = UDim2.new(0, 20, 0, 60)
 th.BackgroundTransparency = 1
 th.Parent = sg
 
-local tbtn = Instance.new("ImageButton", th)
+local tbtn = Instance.new("TextButton", th)
 tbtn.Size = UDim2.new(1, 0, 1, 0)
 tbtn.BackgroundColor3 = C.accent
-tbtn.Image = "rbxassetid://13448937025" 
-tbtn.ImageTransparency = 0
-tbtn.ScaleType = Enum.ScaleType.Crop
+tbtn.Text = "Z"
+tbtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+tbtn.TextScaled = true
+tbtn.Font = Enum.Font.GothamBlack
 tbtn.BorderSizePixel = 0
 tbtn.AutoButtonColor = false
 Instance.new("UICorner", tbtn).CornerRadius = UDim.new(1, 0)
