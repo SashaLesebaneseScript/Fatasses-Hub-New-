@@ -36,18 +36,18 @@ RS.RenderStepped:Connect(function()
         if char then
             local hum = char:FindFirstChildOfClass("Humanoid")
             local stam = char:FindFirstChild("Stam")
-            
+
             if hum then
+                local aiming = char:GetAttribute("IsAiming") == true
                 local expPlayer = FH.getExperiment()
                 local isKiller = (expPlayer == LP)
 
-                -- Si NO eres el Killer, aplicamos la lógica de velocidad de Survivor
-                if not isKiller then
+                if aiming then
+                    if hum.WalkSpeed ~= 10 then hum.WalkSpeed = 10 end
+                elseif not isKiller then
                     if not expPlayer then
-                        -- No hay Experiment en la partida (Lobby)
                         if hum.WalkSpeed ~= 16 then hum.WalkSpeed = 16 end
                     else
-                        -- Hay un Experiment, somos Survivor
                         if FH.UI:IsKeyDown(Enum.KeyCode.LeftShift) or FH.isSprintingManually then
                             if hum.WalkSpeed ~= 30 then hum.WalkSpeed = 30 end
                         else
@@ -56,11 +56,9 @@ RS.RenderStepped:Connect(function()
                     end
                 end
 
-                -- Mantener la stamina llena
                 if stam then stam.Value = stam.MaxValue or 100 end
             end
 
-            -- UI de la stamina
             local pg = LP:FindFirstChild("PlayerGui")
             if pg then
                 local sg = pg:FindFirstChild("SprintGui")
@@ -68,18 +66,18 @@ RS.RenderStepped:Connect(function()
                     local txt = sg:FindFirstChild("StaminaText", true)
                     local bar = sg:FindFirstChild("FillFrame", true)
                     if txt and txt:IsA("TextLabel") then txt.Text = "Sasha Wuz Here" end
-                    if bar and bar:IsA("Frame") then 
+                    if bar and bar:IsA("Frame") then
                         bar.Size = UDim2.new(1, 0, 1, 0)
-                        bar.BackgroundColor3 = C.accent 
+                        bar.BackgroundColor3 = C.accent
                     end
                 end
             end
         end
     end
-    
+
     if FH.noclipActive and LP.Character then
-        for _, v in pairs(LP.Character:GetDescendants()) do 
-            if v:IsA("BasePart") and v.CanCollide then v.CanCollide = false end 
+        for _, v in pairs(LP.Character:GetDescendants()) do
+            if v:IsA("BasePart") and v.CanCollide then v.CanCollide = false end
         end
     end
 end)
@@ -93,11 +91,11 @@ task.spawn(function()
                 local btn = sg:FindFirstChild("SprintButton", true)
                 if btn and not btn:GetAttribute("FH_HOOKED") then
                     btn:SetAttribute("FH_HOOKED", true)
-                    btn.InputBegan:Connect(function(input) 
-                        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then FH.isSprintingManually = true end 
+                    btn.InputBegan:Connect(function(input)
+                        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then FH.isSprintingManually = true end
                     end)
-                    btn.InputEnded:Connect(function(input) 
-                        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then FH.isSprintingManually = false end 
+                    btn.InputEnded:Connect(function(input)
+                        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then FH.isSprintingManually = false end
                     end)
                 end
             end
@@ -111,27 +109,31 @@ FH.panel = function()
     origPanel()
     if FH.pestana ~= "Extra Stuff" then return end
     local opt = FH.crearOpcion
-    
+
     opt("Inf Stamina", function(v) FH.sashaSprint = v end)
     opt("Noclip", function(v) FH.noclipActive = v end)
-    
-    opt("Music ON/OFF", function(v) 
-        if v then 
+
+    opt("Music ON/OFF", function(v)
+        if v then
             if music then music:Play() else playMusic(FH.MUSIC_LIST[1].id) end
-        else 
-            stopMusic() 
+        else
+            stopMusic()
         end
     end)
-    
+
     local songList = Instance.new("ScrollingFrame", FH.oc)
-    songList.Size = UDim2.new(1, 0, 0, 120)
+    songList.Size = UDim2.new(1, -6, 0, 120)
     songList.BackgroundColor3 = C.bg_card
     songList.BackgroundTransparency = .2
     songList.BorderSizePixel = 0
+    songList.ScrollBarThickness = 3
+    songList.ScrollBarImageColor3 = C.accent
+    songList.CanvasSize = UDim2.new(0, 0, 0, 0)
+    songList.AutomaticCanvasSize = Enum.AutomaticSize.Y
     Instance.new("UICorner", songList).CornerRadius = UDim.new(0, 10)
     local sLayout = Instance.new("UIListLayout", songList)
     sLayout.Padding = UDim.new(0, 4)
-    
+
     for i, song in ipairs(FH.MUSIC_LIST) do
         local b = Instance.new("TextButton", songList)
         b.Size = UDim2.new(1, -10, 0, 28)
@@ -146,14 +148,14 @@ FH.panel = function()
             playMusic(song.id)
         end)
     end
-    
+
     local volFrame = Instance.new("Frame", FH.oc)
-    volFrame.Size = UDim2.new(1, 0, 0, 34)
+    volFrame.Size = UDim2.new(1, -6, 0, 34)
     volFrame.BackgroundColor3 = C.bg_card
     volFrame.BackgroundTransparency = .2
     volFrame.BorderSizePixel = 0
     Instance.new("UICorner", volFrame).CornerRadius = UDim.new(0, 10)
-    
+
     local volText = Instance.new("TextLabel", volFrame)
     volText.Size = UDim2.new(0, 60, 1, 0)
     volText.Position = UDim2.new(0, 10, 0, 0)
@@ -162,20 +164,20 @@ FH.panel = function()
     volText.TextColor3 = C.text
     volText.Font = Enum.Font.GothamBold
     volText.TextScaled = true
-    
+
     local volBar = Instance.new("Frame", volFrame)
     volBar.Size = UDim2.new(1, -90, 0, 10)
     volBar.Position = UDim2.new(0, 75, 0.5, -5)
     volBar.BackgroundColor3 = C.bg_dark
     volBar.BorderSizePixel = 0
     Instance.new("UICorner", volBar).CornerRadius = UDim.new(1, 0)
-    
+
     local volFill = Instance.new("Frame", volBar)
     volFill.Size = UDim2.new(FH.musicVolume, 0, 1, 0)
     volFill.BackgroundColor3 = C.accent
     volFill.BorderSizePixel = 0
     Instance.new("UICorner", volFill).CornerRadius = UDim.new(1, 0)
-    
+
     local draggingVol = false
     local function updateVol(x)
         local rel = math.clamp((x - volBar.AbsolutePosition.X) / volBar.AbsoluteSize.X, 0, 1)
@@ -183,7 +185,7 @@ FH.panel = function()
         FH.musicVolume = rel
         if music then music.Volume = rel end
     end
-    
+
     volBar.InputBegan:Connect(function(i)
         if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
             draggingVol = true
