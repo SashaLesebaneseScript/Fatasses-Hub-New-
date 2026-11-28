@@ -2,10 +2,11 @@ local FH = getgenv().FH
 if not FH or not FH.p1 or FH.p5 then return end
 local RS, PL, LP, RST = FH.RS, FH.PL, FH.LP, FH.RST
 local WS = workspace
+local MAX_RANGE = 450
 
-local S = {aimlock = false, autoAim = false, autoShoot = false, silentAim = false, wallHack = false}
+local S = {aimlock = false, autoAim = false, autoShoot = false, silentAim = false}
 FH.classS = S
-local cache = {pos = nil, wall = nil}
+local cache = {pos = nil}
 
 local function getGui()
     local pg = LP:FindFirstChild("PlayerGui")
@@ -57,15 +58,23 @@ local function isAiming()
     return c ~= nil and c:GetAttribute("IsAiming") == true
 end
 
-local function hasLOS(targetChar, pos)
-    local cam = WS.CurrentCamera
-    if not cam then return false end
+local function hasLOS(targetChar, origin, dest)
+    local ignore = {LP.Character}
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = {LP.Character}
-    local origin = cam.CFrame.Position
-    local res = WS:Raycast(origin, pos - origin, params)
-    return res == nil or res.Instance:IsDescendantOf(targetChar)
+    for _ = 1, 8 do
+        params.FilterDescendantsInstances = ignore
+        local res = WS:Raycast(origin, dest - origin, params)
+        if not res then return true end
+        local inst = res.Instance
+        if inst:IsDescendantOf(targetChar) then return true end
+        if inst.Transparency >= 0.9 or not inst.CanCollide then
+            table.insert(ignore, inst)
+        else
+            return false
+        end
+    end
+    return false
 end
 
 local function press(btn)
@@ -106,28 +115,10 @@ end)
 
 pcall(function() RS:UnbindFromRenderStep("FH_CacheS") end)
 RS:BindToRenderStep("FH_CacheS", Enum.RenderPriority.Camera.Value + 2, function()
-    local cam = WS.CurrentCamera
-    if not cam or not isAiming() then
-        cache.pos, cache.wall = nil, nil
-        return
-    end
-    cache.pos = getTargetPos()
-    if S.wallHack then
-        local vp = cam.ViewportSize
-        local ray = cam:ViewportPointToRay(vp.X / 2, vp.Y / 2)
-        local list = {}
-        for _, p in ipairs(PL:GetPlayers()) do
-            if p ~= LP and p.Character then
-                table.insert(list, p.Character)
-            end
-        end
-        local params = RaycastParams.new()
-        params.FilterType = Enum.RaycastFilterType.Include
-        params.FilterDescendantsInstances = list
-        local res = WS:Raycast(ray.Origin, ray.Direction * 500, params)
-        cache.wall = res and res.Position or (ray.Origin + ray.Direction * 500)
+    if S.silentAim and isAiming() then
+        cache.pos = getTargetPos()
     else
-        cache.wall = nil
+        cache.pos = nil
     end
 end)
 
@@ -136,8 +127,7 @@ local function build(getOld)
         if getnamecallmethod() == "FireServer" and typeof(self) == "Instance" and self.Name == "GunEvent" then
             local args = table.pack(...)
             if args[1] == "Shoot" then
-                local p = (S.silentAim and cache.pos) or (S.wallHack and cache.wall)
-                if p then args[2] = p end
+                if S.silentAim and cache.pos then args[2] = cache.pos end
                 if getgenv().FH_DEBUG then
                     print("[FH ClassS] Shoot ->", args[2])
                 end
@@ -165,20 +155,25 @@ local function installHook()
 end
 
 if not pcall(installHook) then
-    warn("[FH Class S] Tu executor no soporta hook de namecall: Silent Aim y Wall Hack no funcionaran")
+    warn("[FH Class S] Tu executor no soporta hook de namecall: Silent Aim no funcionara")
 end
 
 task.spawn(function()
     while true do
-        task.wait(0.25)
+        task.wait(0.2)
         if not S.autoAim or isAiming() then continue end
+        local char = LP.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local head = char and char:FindFirstChild("Head")
+        if not hum or hum.Health <= 0 or not head then continue end
         local gui = getGui()
         local btn = gui and gui:FindFirstChild("AimButton")
         local txt = btn and btn:FindFirstChild("CooldownText")
         if not txt or txt.Text ~= "Active" then continue end
-        local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
-        if not hum or hum.Health <= 0 then continue end
-        if not getTarget() then continue end
+        local tChar, part = getTarget()
+        if not part then continue end
+        if (part.Position - head.Position).Magnitude > MAX_RANGE then continue end
+        if not hasLOS(tChar, head.Position, part.Position) then continue end
         press(btn)
     end
 end)
@@ -193,7 +188,8 @@ task.spawn(function()
         if tick() - lastShot < 0.7 then continue end
         local pos, char = getTargetPos()
         if not pos then continue end
-        if not S.wallHack and not hasLOS(char, pos) then continue end
+        local cam = WS.CurrentCamera
+        if not cam or not hasLOS(char, cam.CFrame.Position, pos) then continue end
         lastShot = tick()
         local gui = getGui()
         local trig = gui and gui:FindFirstChild("TriggerButton")
@@ -213,6 +209,5 @@ FH.panel = function()
     opt("Auto Aim", function(v) S.autoAim = v end)
     opt("Auto Shoot", function(v) S.autoShoot = v; FH.classSAutoShoot = v end)
     opt("Silent Aim", function(v) S.silentAim = v; FH.silentAimActive = v end)
-    opt("Wall Hack", function(v) S.wallHack = v; FH.wallHack = v end)
 end
 FH.p5 = true
