@@ -8,12 +8,10 @@ FH.RST = game:GetService("ReplicatedStorage")
 FH.TW = game:GetService("TweenService")
 FH.UI = game:GetService("UserInputService")
 FH.SS = game:GetService("SoundService")
-FH.CG = game:GetService("CoreGui")
 FH.LP = FH.PL.LocalPlayer
 FH.BW, FH.BH = 420, 340
 FH.musicVolume = 0.15
 
--- Desactiva el modo modal que bloquea los inputs del juego
 pcall(function()
     FH.UI.ModalEnabled = false
 end)
@@ -35,24 +33,26 @@ FH.C = {
 FH.est = {}
 FH.on = {}
 
+-- Limpieza de versiones anteriores
 pcall(function() 
-    for _,n in ipairs({"FH_Loading","FatassesHub", "RobloxGui"}) do
-        local v = FH.CG:FindFirstChild(n)
+    for _,n in ipairs({"FH_Loading","FatassesHub", "RobloxGui", "LocalCooldown", "LocalCooldownLoading"}) do
+        local v = FH.LP.PlayerGui:FindFirstChild(n)
         if v then v:Destroy() end
-        local v2 = FH.LP.PlayerGui:FindFirstChild(n)
+        local v2 = game:GetService("CoreGui"):FindFirstChild(n)
         if v2 then v2:Destroy() end
     end 
 end)
 
--- Importante: Usar PlayerGui en lugar de gethui() para no bloquear los prompts
+-- Forzar el uso de PlayerGui, NO CoreGui
 local parent = FH.LP:WaitForChild("PlayerGui", 10)
 if not parent then return end
 local C = FH.C
 
+-- Pantalla de carga camuflada
 local ls = Instance.new("ScreenGui")
-ls.Name = "FH_Loading"
+ls.Name = "LocalCooldownLoading"
 ls.IgnoreGuiInset = false
-ls.DisplayOrder = 50
+ls.DisplayOrder = 5
 ls.Modal = false
 ls.Parent = parent
 FH.ls = ls
@@ -129,14 +129,15 @@ FH.sfx = function(n, v, p)
     s.Ended:Connect(function() s:Destroy() end)
 end
 
+-- GUI Principal camuflada como LocalCooldown
 local sg = Instance.new("ScreenGui")
-sg.Name = "FatassesHub"
+sg.Name = "LocalCooldown" 
 sg.ResetOnSpawn = false
-sg.IgnoreGuiInset = false -- No ignorar el inset para no tapar la barra de arriba
-sg.DisplayOrder = 10 -- Menor que los prompts del juego para que se vean encima
+sg.IgnoreGuiInset = false
+sg.DisplayOrder = 10
 sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 sg.Enabled = false
-sg.Modal = false -- Evita que bloquee el teclado
+sg.Modal = false
 sg.Parent = parent
 FH.sg = sg
 
@@ -158,7 +159,7 @@ fr.Position = UDim2.new(.5, 0, .5, 0)
 fr.AnchorPoint = Vector2.new(.5, .5)
 fr.BackgroundColor3 = C.bg_panel
 fr.BorderSizePixel = 0
-fr.Active = false -- No bloquear los clics
+fr.Active = false
 fr.ClipsDescendants = true
 fr.Visible = false
 fr.Parent = sg
@@ -182,7 +183,7 @@ tb.Size = UDim2.new(1, 0, 0, 50)
 tb.BackgroundColor3 = C.bg_dark
 tb.BackgroundTransparency = .2
 tb.BorderSizePixel = 0
-tb.Active = true -- Solo la barra superior es activa
+tb.Active = true
 tb.ClipsDescendants = true
 Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 16)
 
