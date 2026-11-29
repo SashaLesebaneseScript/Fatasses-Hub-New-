@@ -18,16 +18,15 @@ end
 
 FH.startESP = function(v)
     if not v then
-        for _, data in pairs(FH.espTasksCache) do 
+        for _, data in pairs(FH.espTasksCache) do
             if data.hl then data.hl:Destroy() end
-            if data.bg then data.bg:Destroy() end 
+            if data.bg then data.bg:Destroy() end
         end
         FH.espTasksCache = {}
         return
     end
     task.spawn(function()
         while FH.on.espActive do
-            -- Buscar todos los BillboardGui con texto de progreso
             for _, obj in ipairs(WS:GetDescendants()) do
                 if obj:IsA("BillboardGui") then
                     local txt = obj:FindFirstChildWhichIsA("TextLabel")
@@ -35,24 +34,24 @@ FH.startESP = function(v)
                         local progress = txt.Text
                         local isComplete = (progress == "4/4")
                         local taskModel = obj.Parent
-                        
+
                         if taskModel and not FH.espTasksCache[taskModel] then
                             local color = isComplete and Color3.fromRGB(152, 255, 152) or C.accent
-                            
+
                             local hl = Instance.new("Highlight")
                             hl.Parent = taskModel
                             hl.Adornee = taskModel
                             hl.FillColor = color
                             hl.OutlineColor = Color3.new(1,1,1)
                             hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                            
+
                             local bg = Instance.new("BillboardGui")
                             bg.Parent = taskModel
                             bg.Adornee = taskModel
                             bg.Size = UDim2.new(0, 120, 0, 40)
                             bg.StudsOffset = Vector3.new(0, 2, 0)
                             bg.AlwaysOnTop = true
-                            
+
                             local nameTxt = Instance.new("TextLabel", bg)
                             nameTxt.Size = UDim2.new(1, 0, 0.5, 0)
                             nameTxt.Position = UDim2.new(0, 0, 0.5, 0)
@@ -62,7 +61,7 @@ FH.startESP = function(v)
                             nameTxt.TextStrokeTransparency = 0
                             nameTxt.Font = Enum.Font.GothamBold
                             nameTxt.TextScaled = true
-                            
+
                             local progTxt = Instance.new("TextLabel", bg)
                             progTxt.Size = UDim2.new(1, 0, 0.5, 0)
                             progTxt.Position = UDim2.new(0, 0, 0, 0)
@@ -72,14 +71,13 @@ FH.startESP = function(v)
                             progTxt.TextStrokeTransparency = 0
                             progTxt.Font = Enum.Font.GothamBold
                             progTxt.TextScaled = true
-                            
+
                             FH.espTasksCache[taskModel] = {hl = hl, bg = bg, txt = nameTxt, progTxt = progTxt, baseText = txt}
                         end
                     end
                 end
             end
-            
-            -- Actualizar los existentes
+
             for taskModel, data in pairs(FH.espTasksCache) do
                 if not taskModel.Parent or not data.baseText.Parent then
                     if data.hl then data.hl:Destroy() end
@@ -89,7 +87,7 @@ FH.startESP = function(v)
                     local progress = data.baseText.Text
                     local isComplete = (progress == "4/4")
                     local color = isComplete and Color3.fromRGB(152, 255, 152) or C.accent
-                    
+
                     data.hl.FillColor = color
                     data.txt.Text = getTaskName(taskModel)
                     data.txt.TextColor3 = color
@@ -104,9 +102,9 @@ end
 
 FH.startEP = function(v)
     if not v then
-        for _, data in pairs(FH.espPlayersCache) do 
+        for _, data in pairs(FH.espPlayersCache) do
             if data.hl then data.hl:Destroy() end
-            if data.bg then data.bg:Destroy() end 
+            if data.bg then data.bg:Destroy() end
         end
         FH.espPlayersCache = {}
         return
@@ -115,18 +113,18 @@ FH.startEP = function(v)
         while FH.on.espPlActive do
             local expPlayer = FH.getExperiment() or nil
             local expHRP = expPlayer and expPlayer.Character and expPlayer.Character:FindFirstChild("HumanoidRootPart")
-            
+
             for _, p in ipairs(PL:GetPlayers()) do
                 if p ~= LP and p.Character then
                     local char = p.Character
                     local hum = char:FindFirstChildOfClass("Humanoid")
                     local hrp = char:FindFirstChild("HumanoidRootPart")
-                    
+
                     if hum and hum.Health > 0 and hrp then
                         local distToExp = expHRP and (expHRP.Position - hrp.Position).Magnitude or 9999
                         local color = Color3.fromRGB(150, 150, 150)
                         local showHealth = false
-                        
+
                         if expPlayer then
                             if p == expPlayer then
                                 color = Color3.fromRGB(220, 20, 60)
@@ -135,7 +133,7 @@ FH.startEP = function(v)
                                 showHealth = true
                             end
                         end
-                        
+
                         if not FH.espPlayersCache[char] then
                             local hl = Instance.new("Highlight")
                             hl.Parent = char
@@ -143,14 +141,14 @@ FH.startEP = function(v)
                             hl.FillColor = color
                             hl.OutlineColor = color
                             hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                            
+
                             local bg = Instance.new("BillboardGui")
                             bg.Parent = char
                             bg.Adornee = char
                             bg.Size = UDim2.new(0, 120, 0, 40)
                             bg.StudsOffset = Vector3.new(0, 3, 0)
                             bg.AlwaysOnTop = true
-                            
+
                             local txt = Instance.new("TextLabel", bg)
                             txt.Size = UDim2.new(1, 0, 0.5, 0)
                             txt.Position = UDim2.new(0, 0, 0, 0)
@@ -160,7 +158,7 @@ FH.startEP = function(v)
                             txt.TextStrokeTransparency = 0
                             txt.Font = Enum.Font.GothamBold
                             txt.TextScaled = true
-                            
+
                             local hpTxt = Instance.new("TextLabel", bg)
                             hpTxt.Size = UDim2.new(1, 0, 0.5, 0)
                             hpTxt.Position = UDim2.new(0, 0, 0.5, 0)
@@ -171,7 +169,7 @@ FH.startEP = function(v)
                             hpTxt.Font = Enum.Font.GothamBold
                             hpTxt.TextScaled = true
                             hpTxt.Visible = showHealth
-                            
+
                             FH.espPlayersCache[char] = {hl = hl, bg = bg, txt = txt, hpTxt = hpTxt}
                         else
                             local data = FH.espPlayersCache[char]
@@ -199,22 +197,33 @@ FH.startEP = function(v)
     end)
 end
 
+local fbSaved = nil
+
 local origPanel = FH.panel
 FH.panel = function()
     origPanel()
     local opt = FH.crearOpcion
-    
+
     if FH.pestana == "ESP" then
         opt("ESP Tasks", function(v) FH.on.espActive = v; FH.startESP(v) end)
         opt("ESP Players", function(v) FH.on.espPlActive = v; FH.startEP(v) end)
-        opt("Full Bright", function(v) 
+        opt("Full Bright", function(v)
             local L = game.Lighting
-            if v then 
-                L.Brightness = 3; L.ClockTime = 12; L.FogEnd = 100000
-                L.Ambient = Color3.fromRGB(255,255,255); L.OutdoorAmbient = Color3.fromRGB(255,255,255)
-            else 
-                L.Brightness = 1; L.ClockTime = 14; L.FogEnd = 1000
-                L.Ambient = Color3.fromRGB(70,70,70); L.OutdoorAmbient = Color3.fromRGB(128,128,128)
+            if v then
+                if not fbSaved then
+                    fbSaved = {
+                        Brightness = L.Brightness, ClockTime = L.ClockTime, FogEnd = L.FogEnd,
+                        Ambient = L.Ambient, OutdoorAmbient = L.OutdoorAmbient
+                    }
+                end
+                L.Brightness = 2
+                L.ClockTime = 14
+                L.FogEnd = 100000
+                L.Ambient = Color3.fromRGB(150, 150, 150)
+                L.OutdoorAmbient = Color3.fromRGB(160, 160, 160)
+            elseif fbSaved then
+                for k, val in pairs(fbSaved) do L[k] = val end
+                fbSaved = nil
             end
         end)
     end
