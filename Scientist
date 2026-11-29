@@ -16,10 +16,10 @@ FH.startAP = function()
         for _, h in ipairs(fm:GetChildren()) do
             if h.Name == "Note" and h:IsA("Frame") then
                 local a = h:GetAttribute("Angle")
-                if a then 
+                if a then
                     local d = math.abs(a - (math.pi/2))
                     if d > math.pi then d = 2*math.pi - d end
-                    if d > 0.05 then h:SetAttribute("Angle", math.pi/2) end 
+                    if d > 0.05 then h:SetAttribute("Angle", math.pi/2) end
                 end
             end
         end
@@ -36,19 +36,19 @@ local DIRV = {[0]={0,-1}, [1]={1,0}, [2]={0,1}, [3]={-1,0}}
 local function rotCelda(c)
     local i = c:FindFirstChildOfClass("ImageButton")
     if not i then return 0 end
-    return math.round((i:GetAttribute("TargetRotation") or i.Rotation)/90)%4 
+    return math.round((i:GetAttribute("TargetRotation") or i.Rotation)/90)%4
 end
 
 local function esRota(c)
-    return c:FindFirstChild("IsBroken") ~= nil 
+    return c:FindFirstChild("IsBroken") ~= nil
 end
 
 local function xyDeOrder(o)
-    return (o-1)%5, math.floor((o-1)/5) 
+    return (o-1)%5, math.floor((o-1)/5)
 end
 
 local function orderDeXY(x, y)
-    return y*5+x+1 
+    return y*5+x+1
 end
 
 local function lados(c)
@@ -59,7 +59,7 @@ local function lados(c)
     local r = rotCelda(c)
     local l = {}
     for _, b in ipairs(bs) do table.insert(l, (b+r)%4) end
-    return l 
+    return l
 end
 
 local function puedeAbrir(c, l1, l2)
@@ -68,25 +68,25 @@ local function puedeAbrir(c, l1, l2)
     local bs = SIDES[p.Value]
     if not bs then return nil end
     local ra = rotCelda(c)
-    for d = 0, 3 do 
+    for d = 0, 3 do
         local rp = (ra+d)%4
         local a1, a2 = false, false
-        for _, b in ipairs(bs) do 
+        for _, b in ipairs(bs) do
             local l = (b+rp)%4
             if l == l1 then a1 = true end
-            if l == l2 then a2 = true end 
+            if l == l2 then a2 = true end
         end
-        if a1 and a2 then return d end 
+        if a1 and a2 then return d end
     end
-    return nil 
+    return nil
 end
 
 local function encontrar(celdas)
     local mp = {}
-    for _, c in ipairs(celdas) do 
+    for _, c in ipairs(celdas) do
         local x, y = xyDeOrder(c.LayoutOrder)
         mp[x] = mp[x] or {}
-        mp[x][y] = c 
+        mp[x][y] = c
     end
     local c1 = mp[0] and mp[0][0]
     local c25 = mp[4] and mp[4][4]
@@ -101,12 +101,12 @@ local function encontrar(celdas)
         if not cel or esRota(cel) then return false end
         local o = orderDeXY(x, y)
         if cam[o] ~= nil then return false end
-        if o == 25 then 
-            if le == l25[1] then 
+        if o == 25 then
+            if le == l25[1] then
                 cam[o] = 0
-                return true 
+                return true
             end
-            return false 
+            return false
         end
         if o == 1 then
             local ls = l1[1]
@@ -114,14 +114,14 @@ local function encontrar(celdas)
             local nx, ny = x+dx, y+dy
             if nx >= 0 and nx < 5 and ny >= 0 and ny < 5 then
                 local v = mp[nx] and mp[nx][ny]
-                if v and not esRota(v) then 
+                if v and not esRota(v) then
                     local lo = OPU[ls+1]
                     cam[o] = 0
                     if dfs(nx, ny, lo) then return true end
-                    cam[o] = nil 
-                end 
+                    cam[o] = nil
+                end
             end
-            return false 
+            return false
         end
         for ls = 0, 3 do
             if ls ~= le then
@@ -132,65 +132,65 @@ local function encontrar(celdas)
                     local v = mp[nx] and mp[nx][ny]
                     if v and not esRota(v) and cam[nO] == nil then
                         local d = puedeAbrir(cel, le, ls)
-                        if d ~= nil then 
+                        if d ~= nil then
                             local lo = OPU[ls+1]
                             cam[o] = d
                             if dfs(nx, ny, lo) then return true end
-                            cam[o] = nil 
-                        end 
-                    end 
-                end 
-            end 
+                            cam[o] = nil
+                        end
+                    end
+                end
+            end
         end
-        return false 
+        return false
     end
     if dfs(0, 0, nil) then return cam end
-    return nil 
+    return nil
 end
 
 local function resolver(celdas)
     local cam = encontrar(celdas)
     if not cam then return false end
-    for o = 1, 25 do 
+    for o = 1, 25 do
         local d = cam[o]
         if d and d > 0 then
             for _, c in ipairs(celdas) do
                 if c.LayoutOrder == o then
                     local i = c:FindFirstChildOfClass("ImageButton")
-                    if i then 
+                    if i then
                         local r = i:GetAttribute("TargetRotation") or i.Rotation
                         local nr = r+d*90
                         i:SetAttribute("TargetRotation", nr)
-                        i.Rotation = nr 
+                        i.Rotation = nr
                     end
-                    break 
-                end 
-            end 
-        end 
+                    break
+                end
+            end
+        end
     end
     local trig
-    for o = 2, 24 do 
+    for o = 2, 24 do
         local d = cam[o] or 0
-        if d > 0 then 
-            for _, c in ipairs(celdas) do 
-                if c.LayoutOrder == o then 
+        if d > 0 then
+            for _, c in ipairs(celdas) do
+                if c.LayoutOrder == o then
                     trig = c
-                    break 
-                end 
+                    break
+                end
             end
-            break 
-        end 
+            break
+        end
     end
-    if trig then 
+    if trig then
         local i = trig:FindFirstChildOfClass("ImageButton")
-        if i then 
+        if i then
             local r = i:GetAttribute("TargetRotation") or i.Rotation
             i:SetAttribute("TargetRotation", r-90)
             i.Rotation = r-90
-            if firesignal then pcall(firesignal, i.MouseButton1Click) end 
-        end 
+            if firesignal then pcall(firesignal, i.MouseButton1Click) end
+        end
     end
-    return true 
+    return true
 end
 
 FH.startGen = function()
@@ -203,8 +203,8 @@ FH.startGen = function()
         if not gc or not gc.Visible then FH.ultGrid = nil; return end
         if FH.ultGrid == gc or FH.resolv then return end
         local celdas = {}
-        for _, h in ipairs(gc:GetChildren()) do 
-            if h:IsA("Frame") and h:FindFirstChildOfClass("ImageButton") then table.insert(celdas, h) end 
+        for _, h in ipairs(gc:GetChildren()) do
+            if h:IsA("Frame") and h:FindFirstChildOfClass("ImageButton") then table.insert(celdas, h) end
         end
         if #celdas < 25 then return end
         table.sort(celdas, function(a, b) return a.LayoutOrder < b.LayoutOrder end)
@@ -213,68 +213,8 @@ FH.startGen = function()
         task.spawn(function()
             task.wait(.3)
             if FH.autoTubeLegit then resolver(celdas) end
-            FH.resolv = false 
+            FH.resolv = false
         end)
-    end)
-end
-
-FH.startPanel = function()
-    if FH.panelC then return end
-    FH.panelC = task.spawn(function()
-        local sequence = {}
-        local isRecording = false
-        
-        local function hookNodes()
-            local gui = LP.PlayerGui:FindFirstChild("TaskGuiMap3")
-            if not gui then return end
-            local grid = gui:FindFirstChild("GridArea")
-            if not grid then return end
-            
-            for i = 1, 16 do
-                local node = grid:FindFirstChild("Node_" .. i)
-                if node and not node:GetAttribute("FH_Hooked") then
-                    node:SetAttribute("FH_Hooked", true)
-                    node:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
-                        if isRecording and FH.autoTask3Legit then
-                            local h, s, v = node.BackgroundColor3:ToHSV()
-                            if v > 0.5 then
-                                table.insert(sequence, i)
-                            end
-                        end
-                    end)
-                end
-            end
-        end
-
-        while task.wait(0.1) do
-            if not FH.autoTask3Legit then continue end
-            local gui = LP.PlayerGui:FindFirstChild("TaskGuiMap3")
-            if not gui or not gui.Enabled then 
-                sequence = {}; isRecording = false; continue 
-            end
-            
-            hookNodes()
-            
-            local status = gui:FindFirstChild("StatusText")
-            if not status then continue end
-            
-            if status.Text:find("RECEIVING") then
-                isRecording = true
-                sequence = {}
-            elseif status.Text == "ENTER FREQUENCY CODE" and #sequence > 0 then
-                isRecording = false
-                local grid = gui:FindFirstChild("GridArea")
-                for _, nodeNum in ipairs(sequence) do
-                    if not FH.autoTask3Legit then break end
-                    local node = grid:FindFirstChild("Node_" .. nodeNum)
-                    if node then 
-                        if firesignal then pcall(firesignal, node.MouseButton1Click) end
-                        task.wait(0.2) 
-                    end
-                end
-                sequence = {}
-            end
-        end
     end)
 end
 
@@ -291,25 +231,9 @@ FH.startAB = function()
                 local ib = celda:FindFirstChild("IsBroken")
                 if ib then ib:Destroy() end
                 local ov = celda:FindFirstChild("BrokenOverlay")
-                if ov then ov:Destroy() end 
-            end 
-        end 
-    end)
-end
-
-FH.startSp = function(v)
-    if not v then return end
-    if FH.spLoop then return end
-    FH.spLoop = task.spawn(function()
-        while FH.on.spamComplete do
-            local taskID = FH.tarea and FH.tarea.id or "Task_1_1"
-            local TR = RST:FindFirstChild("TaskRemote")
-            if TR then 
-                pcall(function() TR:FireServer("CompleteStep", taskID) end)
+                if ov then ov:Destroy() end
             end
-            task.wait(0.1)
         end
-        FH.spLoop = nil
     end)
 end
 
@@ -322,16 +246,16 @@ FH.startEndRound = function(v)
             local TR = RST:FindFirstChild("TaskRemote")
             local RE = RST:FindFirstChild("RewardEvent")
             local RE2 = RST:FindFirstChild("RewardEvent2")
-            
-            if TR then 
+
+            if TR then
                 pcall(function() TR:FireServer("CompleteStep", taskID) end)
                 pcall(function() TR:FireServer("EndTask", taskID) end)
             end
-            if RE then 
+            if RE then
                 pcall(function() RE:FireServer("Successfully stunned the Experiment", 30) end)
                 pcall(function() RE:FireServer("Killed a Scientist", 15) end)
             end
-            if RE2 then 
+            if RE2 then
                 pcall(function() RE2:FireServer("Killed a Scientist", 35, "Experiment") end)
             end
             task.wait(0.1)
@@ -340,6 +264,153 @@ FH.startEndRound = function(v)
     end)
 end
 
+FH.consoleInsta = false
+FH.consoleLegit = false
+FH.consoleTaskId = nil
+
+local consoleSeq, consoleRecording, consolePlaying = {}, false, false
+local consoleSession = 0
+
+local function getConsole()
+    local pg = LP:FindFirstChild("PlayerGui")
+    local gui = pg and pg:FindFirstChild("TaskGuiMap3")
+    local term = gui and gui:FindFirstChild("TerminalFrame")
+    return gui, term
+end
+
+local function clickNode(node)
+    if firesignal then
+        pcall(firesignal, node.MouseButton1Click)
+    elseif getconnections then
+        local ok, conns = pcall(getconnections, node.MouseButton1Click)
+        if ok and conns then
+            for _, c in ipairs(conns) do
+                pcall(function()
+                    if c.Fire then c:Fire() elseif c.Function then c.Function() end
+                end)
+            end
+        end
+    end
+end
+
+local function completeConsole(taskId)
+    local TR = RST:FindFirstChild("TaskRemote")
+    if TR and taskId then
+        pcall(function() TR:FireServer("CompleteStep", taskId) end)
+    end
+end
+
+FH.instaConsoleNow = function()
+    local gui = LP.PlayerGui:FindFirstChild("TaskGuiMap3")
+    if gui and gui.Enabled and FH.consoleTaskId then
+        completeConsole(FH.consoleTaskId)
+    end
+end
+
+local function playback(list)
+    if consolePlaying then return end
+    consolePlaying = true
+    local my = consoleSession
+    task.spawn(function()
+        task.wait(0.35)
+        for _, n in ipairs(list) do
+            if my ~= consoleSession or not FH.consoleLegit or FH.consoleInsta then break end
+            local _, term = getConsole()
+            local grid = term and term:FindFirstChild("GridArea")
+            local node = grid and grid:FindFirstChild("Node_" .. n)
+            if node then clickNode(node) end
+            task.wait(math.random(22, 38) / 100)
+        end
+        if my == consoleSession then consolePlaying = false end
+    end)
+end
+
+local hookConsole
+
+local function onStatus(txt)
+    if not FH.consoleLegit or FH.consoleInsta then return end
+    if txt:find("RECEIVING") then
+        pcall(hookConsole)
+        consoleRecording = true
+        consoleSeq = {}
+    elseif txt == "ENTER FREQUENCY CODE" then
+        consoleRecording = false
+        if #consoleSeq > 0 then
+            playback(table.clone(consoleSeq))
+        end
+    else
+        consoleRecording = false
+    end
+end
+
+hookConsole = function()
+    local gui, term = getConsole()
+    if not gui or not term then return end
+    local grid = term:FindFirstChild("GridArea")
+    local status = term:FindFirstChild("StatusText")
+    if status and not status:GetAttribute("FH_HOOKED") then
+        status:SetAttribute("FH_HOOKED", true)
+        status:GetPropertyChangedSignal("Text"):Connect(function()
+            onStatus(status.Text)
+        end)
+        if status.Text:find("RECEIVING") then
+            consoleRecording = true
+            consoleSeq = {}
+        end
+    end
+    if grid then
+        for i = 1, 16 do
+            local node = grid:FindFirstChild("Node_" .. i)
+            if node and not node:GetAttribute("FH_HOOKED") then
+                node:SetAttribute("FH_HOOKED", true)
+                node:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+                    if consoleRecording and FH.consoleLegit then
+                        local _, _, v = node.BackgroundColor3:ToHSV()
+                        if v > 0.5 then table.insert(consoleSeq, i) end
+                    end
+                end)
+            end
+        end
+    end
+end
+
+task.spawn(function()
+    local TR = RST:WaitForChild("TaskRemote", 15)
+    if not TR then return end
+    TR.OnClientEvent:Connect(function(action, taskId, guiName)
+        if action ~= "OpenGui" then return end
+        if guiName and guiName ~= "TaskGuiMap3" then return end
+        FH.consoleTaskId = taskId
+        consoleSession = consoleSession + 1
+        consoleSeq, consoleRecording, consolePlaying = {}, false, false
+        if FH.consoleInsta then
+            task.spawn(function()
+                task.wait(0.05)
+                local gui = LP.PlayerGui:FindFirstChild("TaskGuiMap3")
+                if FH.consoleInsta and gui and gui.Enabled and FH.consoleTaskId == taskId then
+                    completeConsole(taskId)
+                end
+            end)
+        end
+    end)
+end)
+
+task.spawn(function()
+    while true do
+        task.wait(0.1)
+        if FH.consoleLegit and not FH.consoleInsta then
+            local gui = LP.PlayerGui:FindFirstChild("TaskGuiMap3")
+            if gui and gui.Enabled then
+                pcall(hookConsole)
+            elseif consoleRecording or consolePlaying or #consoleSeq > 0 then
+                consoleSession = consoleSession + 1
+                consoleRecording, consolePlaying = false, false
+                consoleSeq = {}
+            end
+        end
+    end
+end)
+
 local origPanel = FH.panel
 FH.panel = function()
     origPanel()
@@ -347,9 +418,16 @@ FH.panel = function()
     local opt = FH.crearOpcion
     opt("Auto Patient", function(v) FH.autoPatientLegit = v; if v then FH.startAP() end end)
     opt("Auto Generator", function(v) FH.autoTubeLegit = v; if v then FH.startGen() end end)
-    opt("Auto Panel", function(v) FH.autoTask3Legit = v; if v then FH.startPanel() end end)
+    opt("Insta Complete Console Minigame", function(v)
+        if v and FH.consoleLegit then return false, "Disable Legit Console first" end
+        FH.consoleInsta = v
+        if v then FH.instaConsoleNow() end
+    end)
+    opt("Legit Console Minigame", function(v)
+        if v and FH.consoleInsta then return false, "Disable Insta Complete first" end
+        FH.consoleLegit = v
+    end)
     opt("End Round", function(v) FH.on.endRound = v; FH.startEndRound(v) end)
-    opt("Spam Complete", function(v) FH.on.spamComplete = v; FH.startSp(v) end)
     opt("Anti Broken Tube", function(v) FH.antiBrokenTube = v; if v then FH.startAB() end end)
 end
 FH.p3 = true
