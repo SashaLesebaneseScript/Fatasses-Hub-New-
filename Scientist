@@ -1,110 +1,8 @@
 local FH = getgenv().FH
 if not FH or not FH.p1 then return end
 local RS, PL, LP, RST = FH.RS, FH.PL, FH.LP, FH.RST
-local C = FH.C
 
-local PATIENT_STEPS = 1
-
-FH.patientLegit = false
-FH.patientInsta = false
-FH.patientTaskId = nil
-FH.instaAll = false
-
-FH.startPatientLegit = function()
-    if FH.apConn then return end
-    FH.apConn = RS.Heartbeat:Connect(function()
-        if not FH.patientLegit then return end
-        local gui = LP.PlayerGui:FindFirstChild("TaskGuiMap1")
-        if not gui or not gui.Enabled then return end
-        local fm = gui:FindFirstChild("Frame")
-        if not fm then return end
-        local catcher = fm:FindFirstChild("Catcher")
-        if not catcher then return end
-        for _, h in ipairs(fm:GetChildren()) do
-            if h.Name == "Note" and h:IsA("Frame") then
-                local a = h:GetAttribute("Angle")
-                if a then
-                    local d = math.abs(a - (math.pi/2))
-                    if d > math.pi then d = 2*math.pi - d end
-                    if d > 0.05 then h:SetAttribute("Angle", math.pi/2) end
-                end
-            end
-        end
-        local ac = math.pi/2
-        catcher.Position = UDim2.new(math.cos(ac)*0.42+0.5, 0, math.sin(ac)*0.42+0.5, 0)
-        catcher.Rotation = math.deg(ac)+90
-    end)
-end
-
-local function patientGui()
-    local pg = LP:FindFirstChild("PlayerGui")
-    local gui = pg and pg:FindFirstChild("TaskGuiMap1")
-    if gui and gui.Enabled then return gui end
-    return nil
-end
-
-local function completePatient(taskId)
-    local TR = RST:FindFirstChild("TaskRemote")
-    if not TR or not taskId then return end
-    for _ = 1, PATIENT_STEPS do
-        pcall(function() TR:FireServer("CompleteStep", taskId) end)
-        task.wait(0.05)
-    end
-end
-
-FH.instaPatientNow = function()
-    if patientGui() and FH.patientTaskId then
-        task.spawn(completePatient, FH.patientTaskId)
-    end
-end
-
-local function completeAllClasses(taskId)
-    local TR = RST:FindFirstChild("TaskRemote")
-    if not TR or not taskId then return end
-    for i = 1, 4 do
-        pcall(function() TR:FireServer("CompleteStep", taskId) end)
-        task.wait(0.05)
-    end
-end
-
-task.spawn(function()
-    local TR = RST:WaitForChild("TaskRemote", 15)
-    if not TR then return end
-    
-    TR.OnClientEvent:Connect(function(action, taskId, guiName)
-        if action ~= "OpenGui" then return end
-        
-        if FH.instaAll then
-            task.spawn(completeAllClasses, taskId)
-            return
-        end
-
-        if guiName == "TaskGuiMap1" then
-            FH.patientTaskId = taskId
-            if FH.patientInsta then
-                task.wait(0.05)
-                if FH.patientInsta and patientGui() and FH.patientTaskId == taskId then
-                    completePatient(taskId)
-                end
-            end
-        elseif guiName == "TaskGuiMap2" then
-            if FH.instaTube then
-                task.spawn(completeAllClasses, taskId)
-            end
-        elseif guiName == "TaskGuiMap3" then
-            FH.consoleTaskId = taskId
-            if FH.consoleInsta then
-                task.wait(0.05)
-                local g = LP.PlayerGui:FindFirstChild("TaskGuiMap3")
-                if FH.consoleInsta and g and g.Enabled and FH.consoleTaskId == taskId then
-                    local TR = RST:FindFirstChild("TaskRemote")
-                    if TR then pcall(function() TR:FireServer("CompleteStep", taskId) end) end
-                end
-            end
-        end
-    end)
-end)
-
+-- ========== Shared pipe-puzzle helpers (Tube) ==========
 local SIDES = {["Straight"]={0,2}, ["Corner"]={1,2}, ["Endpoint"]={2}, ["TPipe"]={1,2,3}}
 local OPU = {2,3,0,1}
 local DIRV = {[0]={0,-1}, [1]={1,0}, [2]={0,1}, [3]={-1,0}}
@@ -224,55 +122,216 @@ local function encontrar(celdas)
     return nil
 end
 
-local function resolver(celdas)
-    local cam = encontrar(celdas)
-    if not cam then return false end
-    for o = 1, 25 do
-        local d = cam[o]
-        if d and d > 0 then
-            for _, c in ipairs(celdas) do
-                if c.LayoutOrder == o then
-                    local i = c:FindFirstChildOfClass("ImageButton")
-                    if i then
-                        local r = i:GetAttribute("TargetRotation") or i.Rotation
-                        local nr = r+d*90
-                        i:SetAttribute("TargetRotation", nr)
-                        i.Rotation = nr
-                    end
-                    break
-                end
-            end
-        end
-    end
-    local trig
-    for o = 2, 24 do
-        local d = cam[o] or 0
-        if d > 0 then
-            for _, c in ipairs(celdas) do
-                if c.LayoutOrder == o then
-                    trig = c
-                    break
-                end
-            end
-            break
-        end
-    end
-    if trig then
-        local i = trig:FindFirstChildOfClass("ImageButton")
-        if i then
-            local r = i:GetAttribute("TargetRotation") or i.Rotation
-            i:SetAttribute("TargetRotation", r-90)
-            i.Rotation = r-90
-            if firesignal then pcall(firesignal, i.MouseButton1Click) end
-        end
-    end
-    return true
+local function sidesForRotationDelta(cell, extraDelta)
+    local p = cell:FindFirstChild("PipeType")
+    if not p then return {} end
+    local bs = SIDES[p.Value]
+    if not bs then return {} end
+    local total = (rotCelda(cell) + extraDelta) % 4
+    local out = {}
+    for _, b in ipairs(bs) do out[(b + total) % 4] = true end
+    return out
 end
+
+local function neighborOrder(order, dir)
+    local x, y = xyDeOrder(order)
+    local dx, dy = DIRV[dir][1], DIRV[dir][2]
+    local nx, ny = x + dx, y + dy
+    if nx < 0 or nx >= 5 or ny < 0 or ny >= 5 then return nil end
+    return orderDeXY(nx, ny)
+end
+
+local function clickButton(btn)
+    if firesignal then
+        pcall(firesignal, btn.MouseButton1Click)
+    elseif getconnections then
+        local ok, conns = pcall(getconnections, btn.MouseButton1Click)
+        if ok and conns then
+            for _, c in ipairs(conns) do
+                pcall(function()
+                    if c.Fire then c:Fire() elseif c.Function then c.Function() end
+                end)
+            end
+        end
+    end
+end
+
+local function solveTubeLegit(celdas)
+    local byOrder = {}
+    for _, c in ipairs(celdas) do byOrder[c.LayoutOrder] = c end
+
+    local cam = encontrar(celdas)
+    if not cam then return end
+
+    local finalSides = {}
+    for order, delta in pairs(cam) do
+        local cell = byOrder[order]
+        if cell then finalSides[order] = sidesForRotationDelta(cell, delta) end
+    end
+
+    local clicks = {}
+    for o = 1, 25 do
+        local delta = cam[o]
+        if delta and delta > 0 and o ~= 1 and o ~= 25 then
+            table.insert(clicks, {order = o, delta = delta})
+        end
+    end
+
+    for _, c in ipairs(celdas) do
+        if esRota(c) then
+            local order = c.LayoutOrder
+            local badSides = {}
+            for dir = 0, 3 do
+                local nOrder = neighborOrder(order, dir)
+                if nOrder and finalSides[nOrder] then
+                    local back = OPU[dir + 1]
+                    if finalSides[nOrder][back] then badSides[dir] = true end
+                end
+            end
+            if next(badSides) then
+                local bestDelta, bestBad = 0, math.huge
+                for delta = 0, 3 do
+                    local sidesSet = sidesForRotationDelta(c, delta)
+                    local bad = 0
+                    for dir in pairs(badSides) do
+                        if sidesSet[dir] then bad = bad + 1 end
+                    end
+                    if bad < bestBad then bestBad = bad; bestDelta = delta end
+                    if bestBad == 0 then break end
+                end
+                if bestDelta > 0 then
+                    table.insert(clicks, {order = order, delta = bestDelta})
+                end
+            end
+        end
+    end
+
+    for _, item in ipairs(clicks) do
+        local cell = byOrder[item.order]
+        local btn = cell and cell:FindFirstChildOfClass("ImageButton")
+        if btn then
+            for _ = 1, item.delta do
+                if not FH.autoTubeLegit then return end
+                clickButton(btn)
+                task.wait(math.random(12, 24) / 100)
+            end
+            task.wait(math.random(6, 16) / 100)
+        end
+    end
+end
+
+-- ========== Patient (Catcher) ==========
+FH.autoCatcherLegit = false
+FH.instaPatient = false
+FH.patientTaskId = nil
+
+local function patientRefs()
+    local pg = LP:FindFirstChild("PlayerGui")
+    local gui = pg and pg:FindFirstChild("TaskGuiMap1")
+    if not gui or not gui.Enabled then return nil end
+    local frame = gui:FindFirstChild("Frame")
+    if not frame or not frame.Visible then return nil end
+    local catcher = frame:FindFirstChild("Catcher")
+    if not catcher then return nil end
+    return gui, frame, catcher
+end
+
+local function activeNote(frame)
+    local best, bestP = nil, -1
+    for _, c in ipairs(frame:GetChildren()) do
+        if c.Name == "Note" and c:IsA("Frame") then
+            local p = c:GetAttribute("Progress") or 0
+            if p > bestP then best, bestP = c, p end
+        end
+    end
+    return best
+end
+
+local function patientFakeMouse()
+    if not FH.autoCatcherLegit then return nil end
+    local gui, frame, catcher = patientRefs()
+    if not gui then return nil end
+    local angle
+    local note = activeNote(frame)
+    if note then
+        angle = note:GetAttribute("Angle") or 0
+    else
+        angle = math.rad((catcher.Rotation or 90) - 90)
+    end
+    local center = frame.AbsolutePosition + frame.AbsoluteSize / 2
+    return center + Vector2.new(math.cos(angle), math.sin(angle)) * 150
+end
+
+local function installInputHook()
+    local function wrap(getOld)
+        return newcclosure(function(self, ...)
+            if self == FH.UI and getnamecallmethod() == "GetMouseLocation" then
+                local fake = patientFakeMouse()
+                if fake then return fake end
+            end
+            return getOld()(self, ...)
+        end)
+    end
+    if hookmetamethod and getnamecallmethod then
+        local old
+        old = hookmetamethod(game, "__namecall", wrap(function() return old end))
+        return true
+    elseif getrawmetatable and setreadonly and getnamecallmethod then
+        local mt = getrawmetatable(game)
+        local old = mt.__namecall
+        setreadonly(mt, false)
+        mt.__namecall = wrap(function() return old end)
+        setreadonly(mt, true)
+        return true
+    end
+    return false
+end
+
+if not pcall(installInputHook) then
+    warn("[FH Scientist] Your executor doesn't support namecall hooking: Auto Catcher (Legit) won't work")
+end
+
+local function completePatient(taskId)
+    local TR = RST:FindFirstChild("TaskRemote")
+    if TR and taskId then pcall(function() TR:FireServer("CompleteStep", taskId) end) end
+end
+
+task.spawn(function()
+    local TR = RST:WaitForChild("TaskRemote", 15)
+    if not TR then return end
+    TR.OnClientEvent:Connect(function(action, taskId, guiName)
+        if action ~= "OpenGui" then return end
+        if guiName and guiName ~= "TaskGuiMap1" then return end
+        task.spawn(function()
+            if not guiName then
+                task.wait(0.1)
+                local g = LP.PlayerGui:FindFirstChild("TaskGuiMap1")
+                if not (g and g.Enabled) then return end
+            end
+            FH.patientTaskId = taskId
+            if FH.instaPatient and not FH.instaAllClasses then
+                task.wait(0.05)
+                completePatient(taskId)
+            elseif FH.autoCatcherLegit and not FH.instaAllClasses then
+                task.wait(0.15)
+                local _, _, catcher = patientRefs()
+                if catcher then
+                    pcall(firesignal, catcher.InputBegan, {UserInputType = Enum.UserInputType.MouseButton1})
+                end
+            end
+        end)
+    end)
+end)
+
+-- ========== Tube ==========
+FH.autoTubeLegit = false
+FH.tubeInsta = false
+FH.tubeTaskId = nil
 
 FH.startGen = function()
     if FH.genC then return end
     FH.genC = RS.Heartbeat:Connect(function()
-        if not FH.autoTubeLegit then return end
+        if not FH.autoTubeLegit or FH.instaAllClasses then return end
         local gui = LP.PlayerGui:FindFirstChild("TaskGuiMap2")
         if not gui or not gui.Enabled then FH.ultGrid = nil; return end
         local gc = gui:FindFirstChild("GridContainer")
@@ -287,12 +346,36 @@ FH.startGen = function()
         FH.resolv = true
         FH.ultGrid = gc
         task.spawn(function()
-            task.wait(.3)
-            if FH.autoTubeLegit then resolver(celdas) end
+            task.wait(math.random(25, 45) / 100)
+            if FH.autoTubeLegit then pcall(solveTubeLegit, celdas) end
             FH.resolv = false
         end)
     end)
 end
+
+task.spawn(function()
+    local TR = RST:WaitForChild("TaskRemote", 15)
+    if not TR then return end
+    TR.OnClientEvent:Connect(function(action, taskId, guiName)
+        if action ~= "OpenGui" then return end
+        if guiName and guiName ~= "TaskGuiMap2" then return end
+        task.spawn(function()
+            if not guiName then
+                task.wait(0.1)
+                local g = LP.PlayerGui:FindFirstChild("TaskGuiMap2")
+                if not (g and g.Enabled) then return end
+            end
+            FH.tubeTaskId = taskId
+            if FH.tubeInsta and not FH.instaAllClasses then
+                task.wait(0.05)
+                local gui = LP.PlayerGui:FindFirstChild("TaskGuiMap2")
+                if FH.tubeInsta and gui and gui.Enabled and FH.tubeTaskId == taskId then
+                    pcall(function() TR:FireServer("CompleteStep", taskId) end)
+                end
+            end
+        end)
+    end)
+end)
 
 FH.startAB = function()
     if FH.abC then return end
@@ -313,33 +396,7 @@ FH.startAB = function()
     end)
 end
 
-FH.startEndRound = function(v)
-    if not v then return end
-    if FH.endLoop then return end
-    FH.endLoop = task.spawn(function()
-        while FH.on.endRound do
-            local taskID = FH.tarea and FH.tarea.id or "Task_1_1"
-            local TR = RST:FindFirstChild("TaskRemote")
-            local RE = RST:FindFirstChild("RewardEvent")
-            local RE2 = RST:FindFirstChild("RewardEvent2")
-
-            if TR then
-                pcall(function() TR:FireServer("CompleteStep", taskID) end)
-                pcall(function() TR:FireServer("EndTask", taskID) end)
-            end
-            if RE then
-                pcall(function() RE:FireServer("Successfully stunned the Experiment", 30) end)
-                pcall(function() RE:FireServer("Killed a Scientist", 15) end)
-            end
-            if RE2 then
-                pcall(function() RE2:FireServer("Killed a Scientist", 35, "Experiment") end)
-            end
-            task.wait(0.1)
-        end
-        FH.endLoop = nil
-    end)
-end
-
+-- ========== Console ==========
 FH.consoleInsta = false
 FH.consoleLegit = false
 FH.consoleTaskId = nil
@@ -354,33 +411,9 @@ local function getConsole()
     return gui, term
 end
 
-local function clickNode(node)
-    if firesignal then
-        pcall(firesignal, node.MouseButton1Click)
-    elseif getconnections then
-        local ok, conns = pcall(getconnections, node.MouseButton1Click)
-        if ok and conns then
-            for _, c in ipairs(conns) do
-                pcall(function()
-                    if c.Fire then c:Fire() elseif c.Function then c.Function() end
-                end)
-            end
-        end
-    end
-end
-
 local function completeConsole(taskId)
     local TR = RST:FindFirstChild("TaskRemote")
-    if TR and taskId then
-        pcall(function() TR:FireServer("CompleteStep", taskId) end)
-    end
-end
-
-FH.instaConsoleNow = function()
-    local gui = LP.PlayerGui:FindFirstChild("TaskGuiMap3")
-    if gui and gui.Enabled and FH.consoleTaskId then
-        completeConsole(FH.consoleTaskId)
-    end
+    if TR and taskId then pcall(function() TR:FireServer("CompleteStep", taskId) end) end
 end
 
 local function playback(list)
@@ -390,11 +423,11 @@ local function playback(list)
     task.spawn(function()
         task.wait(0.35)
         for _, n in ipairs(list) do
-            if my ~= consoleSession or not FH.consoleLegit or FH.consoleInsta then break end
+            if my ~= consoleSession or not FH.consoleLegit or FH.consoleInsta or FH.instaAllClasses then break end
             local _, term = getConsole()
             local grid = term and term:FindFirstChild("GridArea")
             local node = grid and grid:FindFirstChild("Node_" .. n)
-            if node then clickNode(node) end
+            if node then clickButton(node) end
             task.wait(math.random(22, 38) / 100)
         end
         if my == consoleSession then consolePlaying = false end
@@ -404,16 +437,14 @@ end
 local hookConsole
 
 local function onStatus(txt)
-    if not FH.consoleLegit or FH.consoleInsta then return end
+    if not FH.consoleLegit or FH.consoleInsta or FH.instaAllClasses then return end
     if txt:find("RECEIVING") then
         pcall(hookConsole)
         consoleRecording = true
         consoleSeq = {}
     elseif txt == "ENTER FREQUENCY CODE" then
         consoleRecording = false
-        if #consoleSeq > 0 then
-            playback(table.clone(consoleSeq))
-        end
+        if #consoleSeq > 0 then playback(table.clone(consoleSeq)) end
     else
         consoleRecording = false
     end
@@ -426,9 +457,7 @@ hookConsole = function()
     local status = term:FindFirstChild("StatusText")
     if status and not status:GetAttribute("FH_HOOKED") then
         status:SetAttribute("FH_HOOKED", true)
-        status:GetPropertyChangedSignal("Text"):Connect(function()
-            onStatus(status.Text)
-        end)
+        status:GetPropertyChangedSignal("Text"):Connect(function() onStatus(status.Text) end)
         if status.Text:find("RECEIVING") then
             consoleRecording = true
             consoleSeq = {}
@@ -451,9 +480,35 @@ hookConsole = function()
 end
 
 task.spawn(function()
+    local TR = RST:WaitForChild("TaskRemote", 15)
+    if not TR then return end
+    TR.OnClientEvent:Connect(function(action, taskId, guiName)
+        if action ~= "OpenGui" then return end
+        if guiName and guiName ~= "TaskGuiMap3" then return end
+        task.spawn(function()
+            if not guiName then
+                task.wait(0.1)
+                local g = LP.PlayerGui:FindFirstChild("TaskGuiMap3")
+                if not (g and g.Enabled) then return end
+            end
+            FH.consoleTaskId = taskId
+            consoleSession = consoleSession + 1
+            consoleSeq, consoleRecording, consolePlaying = {}, false, false
+            if FH.consoleInsta and not FH.instaAllClasses then
+                task.wait(0.05)
+                local gui = LP.PlayerGui:FindFirstChild("TaskGuiMap3")
+                if FH.consoleInsta and gui and gui.Enabled and FH.consoleTaskId == taskId then
+                    completeConsole(taskId)
+                end
+            end
+        end)
+    end)
+end)
+
+task.spawn(function()
     while true do
         task.wait(0.1)
-        if FH.consoleLegit and not FH.consoleInsta then
+        if FH.consoleLegit and not FH.consoleInsta and not FH.instaAllClasses then
             local gui = LP.PlayerGui:FindFirstChild("TaskGuiMap3")
             if gui and gui.Enabled then
                 pcall(hookConsole)
@@ -466,46 +521,83 @@ task.spawn(function()
     end
 end)
 
+-- ========== End Round ==========
+FH.startEndRound = function(v)
+    if not v then return end
+    if FH.endLoop then return end
+    FH.endLoop = task.spawn(function()
+        while FH.on.endRound do
+            local taskID = FH.tarea and FH.tarea.id or "Task_1_1"
+            local TR = RST:FindFirstChild("TaskRemote")
+            local RE = RST:FindFirstChild("RewardEvent")
+            local RE2 = RST:FindFirstChild("RewardEvent2")
+            if TR then
+                pcall(function() TR:FireServer("CompleteStep", taskID) end)
+                pcall(function() TR:FireServer("EndTask", taskID) end)
+            end
+            if RE then
+                pcall(function() RE:FireServer("Successfully stunned the Experiment", 30) end)
+                pcall(function() RE:FireServer("Killed a Scientist", 15) end)
+            end
+            if RE2 then
+                pcall(function() RE2:FireServer("Killed a Scientist", 35, "Experiment") end)
+            end
+            task.wait(0.1)
+        end
+        FH.endLoop = nil
+    end)
+end
+
+-- ========== Insta Complete All Classes ==========
+FH.instaAllClasses = false
+
+task.spawn(function()
+    local TR = RST:WaitForChild("TaskRemote", 15)
+    if not TR then return end
+    TR.OnClientEvent:Connect(function(action, taskId)
+        if action == "OpenGui" and FH.instaAllClasses and taskId then
+            task.spawn(function()
+                task.wait(0.03)
+                pcall(function() TR:FireServer("CompleteStep", taskId) end)
+            end)
+        end
+    end)
+end)
+
+-- ========== Panel ==========
 local origPanel = FH.panel
 FH.panel = function()
     origPanel()
     if FH.pestana ~= "Scientist" then return end
     local opt = FH.crearOpcion
-    opt("Auto Patient Legit", function(v)
-        if v and (FH.patientInsta or FH.instaAll) then return false end
-        FH.patientLegit = v
-        if v then FH.startPatientLegit() end
+    opt("Auto Catcher (Legit)", function(v)
+        if v and FH.instaPatient then return false, "Disable Insta Patient first" end
+        FH.autoCatcherLegit = v
     end)
-    opt("Patient Insta Complete", function(v)
-        if v and (FH.patientLegit or FH.instaAll) then return false end
-        FH.patientInsta = v
-        if v then FH.instaPatientNow() end
+    opt("Insta Patient", function(v)
+        if v and FH.autoCatcherLegit then return false, "Disable Auto Catcher (Legit) first" end
+        FH.instaPatient = v
+        if v then completePatient(FH.patientTaskId) end
     end)
-    opt("Auto Generator", function(v) 
-        if v and FH.instaAll then return false end
+    opt("Auto Tube (Legit)", function(v)
+        if v and FH.tubeInsta then return false, "Disable Insta Tube first" end
         FH.autoTubeLegit = v
-        if v then FH.startGen() end 
+        if v then FH.startGen() end
+    end)
+    opt("Insta Tube", function(v)
+        if v and FH.autoTubeLegit then return false, "Disable Auto Tube (Legit) first" end
+        FH.tubeInsta = v
     end)
     opt("Insta Complete Console Minigame", function(v)
-        if v and (FH.consoleLegit or FH.instaAll) then return false end
+        if v and FH.consoleLegit then return false, "Disable Legit Console first" end
         FH.consoleInsta = v
-        if v then FH.instaConsoleNow() end
+        if v then completeConsole(FH.consoleTaskId) end
     end)
     opt("Legit Console Minigame", function(v)
-        if v and (FH.consoleInsta or FH.instaAll) then return false end
+        if v and FH.consoleInsta then return false, "Disable Insta Complete first" end
         FH.consoleLegit = v
     end)
-    opt("Insta Complete (All)", function(v)
-        FH.instaAll = v
-        if v then
-            FH.patientLegit = false
-            FH.patientInsta = false
-            FH.autoTubeLegit = false
-            FH.consoleLegit = false
-            FH.consoleInsta = false
-        end
-        FH.panel()
-    end)
+    opt("Insta Complete All Classes", function(v) FH.instaAllClasses = v end)
     opt("End Round", function(v) FH.on.endRound = v; FH.startEndRound(v) end)
     opt("Anti Broken Tube", function(v) FH.antiBrokenTube = v; if v then FH.startAB() end end)
 end
