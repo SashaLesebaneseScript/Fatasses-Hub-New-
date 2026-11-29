@@ -2,49 +2,172 @@ local FH = getgenv().FH
 if not FH or not FH.p1 then return end
 local RS, PL, LP, RST = FH.RS, FH.PL, FH.LP, FH.RST
 
-local HealEv = RST:FindFirstChild("HealingAbility") and RST.HealingAbility:FindFirstChild("HealingEvent")
+local HealEv = nil
+task.spawn(function()
+    local folder = RST:WaitForChild("HealingAbility", 15)
+    if not folder then return end
+    HealEv = folder:WaitForChild("HealingEvent", 15)
+    if not HealEv then return end
+    HealEv.OnClientEvent:Connect(function(action, a, b)
+        if action == "CooldownUpdate" then
+            FH.healCooldownReady = (a == true)
+            FH.healCooldownLeft = tonumber(b) or 0
+        end
+    end)
+end)
 
-FH.startHeals = function()
-    task.spawn(function()
-        while task.wait(0.1) do 
-            if FH.on.autoHeal or FH.on.autoHealSelf then
-                local target = FH.on.autoHealSelf and LP or FH.injPlayer(9999)
-                if target and target.Character and HealEv then
-                    pcall(function() HealEv:FireServer("StartVisuals", target) end)
-                    for i = 1, 6 do pcall(function() HealEv:FireServer("HealTick", target) end) end
-                    pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
+FH.infiniteRange = false
+FH.noHealLimit = false
+FH.noHealCooldown = false
+FH.on.autoHeal = false
+FH.on.autoHealSelf = false
+FH.on.jackpot = false
+FH.healCooldownReady = true
+FH.healCooldownLeft = 0
+FH.healCredit = FH.healCredit or {}
+FH.healTarget = nil
+
+local RANGE = 20
+
+local function isExperimentPlayer(p)
+    local ex = p:FindFirstChild("Experiment")
+    if ex and ex:IsA("BoolValue") and ex.Value == true then return true end
+    local c = p.Character
+    local ex2 = c and c:FindFirstChild("Experiment")
+    if ex2 and ex2:IsA("BoolValue") and ex2.Value == true then return true end
+    return false
+end
+
+local function creditFor(userId)
+    return FH.healCredit[userId] or 0
+end
+
+local function myHRP()
+    local c = LP.Character
+    return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function inRange(hrp)
+    if FH.infiniteRange then return true end
+    local mh = myHRP()
+    if not mh or not hrp then return false end
+    return (mh.Position - hrp.Position).Magnitude <= RANGE
+end
+
+local function pickTarget(selfOnly, ignoreCap)
+    if selfOnly then
+        local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health > 0 and hum.Health < hum.MaxHealth then
+            if FH.noHealLimit or ignoreCap or creditFor(LP.UserId) < 30 then
+                return LP
+            end
+        end
+        return nil
+    end
+    local best, bestDist = nil, math.huge
+    local mh = myHRP()
+    for _, p in ipairs(PL:GetPlayers()) do
+        if p ~= LP then
+            local c = p.Character
+            local hum = c and c:FindFirstChildOfClass("Humanoid")
+            local hrp = c and c:FindFirstChild("HumanoidRootPart")
+            if hum and hrp and hum.Health > 0 and hum.Health < hum.MaxHealth and not isExperimentPlayer(p) then
+                if (FH.noHealLimit or ignoreCap or creditFor(p.UserId) < 30) and inRange(hrp) then
+                    local d = mh and (mh.Position - hrp.Position).Magnitude or 0
+                    if d < bestDist then bestDist = d; best = p end
                 end
             end
         end
-    end)
+    end
+    return best
+end
+
+local function runHeal(target)
+    if not HealEv or FH.healTarget then return end
+    FH.healTarget = target
+    local userId = target.UserId
+    local progress = FH.noHealLimit and 0 or creditFor(userId)
+    local visualsSent = false
     task.spawn(function()
-        while task.wait(0.1) do
-            if FH.on.jackpot then
-                local target = FH.injPlayer(9999)
-                if target and target.Character and HealEv then
-                    for i = 1, 4 do
-                        pcall(function() HealEv:FireServer("StartVisuals", target) end)
-                        pcall(function() HealEv:FireServer("HealTick", target) end)
-                        pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
-                    end
-                else
-                    pcall(function() HealEv:FireServer("RequestCooldownCheck") end)
-                end
+        local session = target
+        while FH.healTarget == session do
+            local char = target.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if not (hum and hrp) or hum.Health <= 0 then break end
+            if not inRange(hrp) then break end
+
+            if not visualsSent then
+                pcall(function() HealEv:FireServer("StartVisuals", target) end)
+                visualsSent = true
             end
+
+            if hum.Health >= hum.MaxHealth then
+                pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
+                break
+            end
+
+            if FH.noHealLimit or progress < 30 then
+                pcall(function() HealEv:FireServer("HealTick", target) end)
+                progress = progress + 5
+                FH.healCredit[userId] = FH.noHealLimit and progress or math.min(progress, 30)
+            end
+
+            if not FH.noHealLimit and progress >= 30 then
+                pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
+                break
+            end
+
+            task.wait(1)
         end
-    end)
-    task.spawn(function()
-        while task.wait(0.1) do
-            if not FH.fakeUI then continue end
-            local hg = LP.PlayerGui:FindFirstChild("HealingGui")
-            if hg and hg:FindFirstChild("HealingButton") then
-                local ct = hg.HealingButton:FindFirstChild("CooldownText")
-                if ct then ct.Text = "9999/30" end
-            end
+        if visualsSent then
+            pcall(function() HealEv:FireServer("StopVisuals") end)
+        end
+        if FH.healTarget == session then
+            FH.healTarget = nil
         end
     end)
 end
-FH.startHeals()
+
+local lastCooldownCheck = 0
+task.spawn(function()
+    while true do
+        task.wait(0.15)
+        if not HealEv then continue end
+        local wantsAuto = FH.on.autoHeal or FH.on.autoHealSelf
+        if not wantsAuto or FH.healTarget then continue end
+
+        if not FH.noHealCooldown and not FH.healCooldownReady then
+            if tick() - lastCooldownCheck > 0.5 then
+                lastCooldownCheck = tick()
+                pcall(function() HealEv:FireServer("RequestCooldownCheck") end)
+            end
+            continue
+        end
+
+        local target = nil
+        if FH.on.autoHealSelf then target = pickTarget(true) end
+        if not target and FH.on.autoHeal then target = pickTarget(false) end
+        if target then runHeal(target) end
+    end
+end)
+
+task.spawn(function()
+    while true do
+        task.wait(0.1)
+        if not FH.on.jackpot or not HealEv then continue end
+        local target = pickTarget(false, true) or pickTarget(true, true)
+        if not target then
+            pcall(function() HealEv:FireServer("RequestCooldownCheck") end)
+            continue
+        end
+        for i = 1, 4 do
+            pcall(function() HealEv:FireServer("StartVisuals", target) end)
+            pcall(function() HealEv:FireServer("HealTick", target) end)
+            pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
+        end
+    end
+end)
 
 local origPanel = FH.panel
 FH.panel = function()
@@ -52,7 +175,8 @@ FH.panel = function()
     if FH.pestana ~= "Class A" then return end
     local opt = FH.crearOpcion
     opt("Infinite Healing Range", function(v) FH.infiniteRange = v end)
-    opt("Show 9999/30 UI", function(v) FH.fakeUI = v end)
+    opt("No Healing Limit", function(v) FH.noHealLimit = v end)
+    opt("No Cooldown", function(v) FH.noHealCooldown = v end)
     opt("Auto Heal", function(v) FH.on.autoHeal = v end)
     opt("Auto Heal Self", function(v) FH.on.autoHealSelf = v end)
     opt("I JUST HIT THE JACKPOOOOTTTTTT", function(v) FH.on.jackpot = v end)
