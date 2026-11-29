@@ -121,15 +121,63 @@ local function startAntiStun()
     end
 end
 
+local EXP_OPTIONS = {"Auto Punch", "Kill All", "360 Hitbox", "Always Max Speed", "Anti Stun"}
+
+task.spawn(function()
+    local tick1 = 0
+    while true do
+        task.wait(0.4)
+        tick1 = tick1 + 1
+        if soyKiller() then
+            if K.antiStun and tick1 % 3 == 0 then pcall(startAntiStun) end
+        elseif K.autoPunch or K.killAll or K.hitbox360 or K.alwaysMaxSpeed or K.antiStun then
+            K.autoPunch = false
+            K.hitbox360 = false
+            K.antiStun = false
+            stopKillAll()
+            stopAMS()
+            for _, n in ipairs(EXP_OPTIONS) do FH.est[n] = false end
+            if FH.pestana == "Experiment" then pcall(FH.panel) end
+            if FH.notify then FH.notify("Experiment Tools", "Disabled: you are not the Experiment", "off") end
+        end
+    end
+end)
+
+local function needExperiment(v, apply)
+    if v and not soyKiller() then
+        return false, "Experiment only"
+    end
+    apply(v)
+end
+
 local origPanel = FH.panel
 FH.panel = function()
     origPanel()
     if FH.pestana ~= "Experiment" then return end
     local opt = FH.crearOpcion
-    opt("Auto Punch", function(v) K.autoPunch = v end)
-    opt("Kill All", function(v) K.killAll = v; if v then startKillAll() else stopKillAll() end end)
-    opt("360 Hitbox", function(v) K.hitbox360 = v end)
-    opt("Always Max Speed", function(v) K.alwaysMaxSpeed = v; if v then startAMS() else stopAMS() end end)
-    opt("Anti Stun", function(v) K.antiStun = v; if v then startAntiStun() end end)
+    opt("Auto Punch", function(v)
+        return needExperiment(v, function(x) K.autoPunch = x end)
+    end)
+    opt("Kill All", function(v)
+        return needExperiment(v, function(x)
+            K.killAll = x
+            if x then startKillAll() else stopKillAll() end
+        end)
+    end)
+    opt("360 Hitbox", function(v)
+        return needExperiment(v, function(x) K.hitbox360 = x end)
+    end)
+    opt("Always Max Speed", function(v)
+        return needExperiment(v, function(x)
+            K.alwaysMaxSpeed = x
+            if x then startAMS() else stopAMS() end
+        end)
+    end)
+    opt("Anti Stun", function(v)
+        return needExperiment(v, function(x)
+            K.antiStun = x
+            if x then startAntiStun() end
+        end)
+    end)
 end
 FH.p6 = true
