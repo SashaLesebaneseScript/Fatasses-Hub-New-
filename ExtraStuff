@@ -88,39 +88,44 @@ local function convert(text)
     return (masked:gsub(MASK, function() return REPL end))
 end
 
-local function process(inst, hookAlways)
-    if not hideOn or not TEXT_CLASSES[inst.ClassName] then return end
+local function convertInst(inst)
     local ok, cur = pcall(function() return inst.Text end)
     if not ok or type(cur) ~= "string" or cur == "" then return end
     local new = convert(cur)
-    local changed = new ~= cur
-    if changed then
+    if new ~= cur then
         origText[inst] = cur
         pcall(function() inst.Text = new end)
     end
-    if (changed or hookAlways) and not hooked[inst] then
+end
+
+local function process(inst)
+    if not hideOn or not TEXT_CLASSES[inst.ClassName] then return end
+    convertInst(inst)
+    if not hooked[inst] then
         hooked[inst] = inst:GetPropertyChangedSignal("Text"):Connect(function()
-            process(inst, false)
+            if hideOn then convertInst(inst) end
         end)
     end
 end
 
-local function scanRoot(root, token)
+local function scanRoot(root, token, chunk)
     local ok, list = pcall(function() return root:GetDescendants() end)
     if not ok then return end
     for i, d in ipairs(list) do
         if not hideOn or token ~= hideToken then return end
-        process(d, false)
-        if i % 300 == 0 then task.wait() end
+        process(d)
+        if chunk and i % chunk == 0 then task.wait() end
     end
 end
 
-local function hideHumanoid()
-    local c = LP.Character
-    local h = c and c:FindFirstChildOfClass("Humanoid")
-    if h and hideOn then
-        pcall(function() h.DisplayName = REPL end)
-    end
+local function applyHumanoid(h)
+    if not h or not hideOn then return end
+    pcall(function() h.DisplayName = REPL end)
+    table.insert(hideConns, h:GetPropertyChangedSignal("DisplayName"):Connect(function()
+        if hideOn and h.DisplayName ~= REPL then
+            pcall(function() h.DisplayName = REPL end)
+        end
+    end))
 end
 
 local function restoreAll()
@@ -158,40 +163,41 @@ local function startHide()
     hideToken = hideToken + 1
     local token = hideToken
 
-    local roots = {}
     local pg = LP:FindFirstChild("PlayerGui")
-    if pg then table.insert(roots, pg) end
     local okc, cg = pcall(function() return game:GetService("CoreGui") end)
+    local roots = {}
+    if pg then table.insert(roots, pg) end
     if okc and cg then table.insert(roots, cg) end
     table.insert(roots, workspace)
 
     for _, r in ipairs(roots) do
         local ok, conn = pcall(function()
             return r.DescendantAdded:Connect(function(d)
-                if TEXT_CLASSES[d.ClassName] then
-                    task.defer(process, d, true)
-                end
+                if TEXT_CLASSES[d.ClassName] then process(d) end
             end)
         end)
         if ok and conn then table.insert(hideConns, conn) end
     end
-    table.insert(hideConns, LP.CharacterAdded:Connect(function()
-        task.wait(1)
-        hideHumanoid()
-    end))
 
-    hideHumanoid()
+    table.insert(hideConns, LP.CharacterAdded:Connect(function(char)
+        local h = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+        applyHumanoid(h)
+    end))
+    if LP.Character then
+        applyHumanoid(LP.Character:FindFirstChildOfClass("Humanoid"))
+    end
+
     if FH.profileAvatar then FH.profileAvatar.ImageTransparency = 1 end
 
+    if pg then scanRoot(pg, token, nil) end
+    if okc and cg then scanRoot(cg, token, nil) end
+
     task.spawn(function()
-        for _, r in ipairs(roots) do
-            scanRoot(r, token)
-        end
+        scanRoot(workspace, token, 1500)
         while hideOn and token == hideToken do
-            task.wait(1.5)
-            if pg then scanRoot(pg, token) end
-            if okc and cg then scanRoot(cg, token) end
-            hideHumanoid()
+            task.wait(3)
+            if pg then scanRoot(pg, token, nil) end
+            if okc and cg then scanRoot(cg, token, nil) end
         end
     end)
 end
@@ -279,7 +285,6 @@ FH.panel = function()
     origPanel()
     if FH.pestana ~= "Extra Stuff" then return end
     local opt = FH.crearOpcion
-    local K = FH.UIKit
 
     opt("Inf Stamina", function(v) FH.sashaSprint = v end)
     opt("Noclip", function(v) FH.noclipActive = v end)
