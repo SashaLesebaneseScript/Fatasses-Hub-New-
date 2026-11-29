@@ -12,11 +12,12 @@ local DATA = {
         {name = "Search Bar", desc = "Filters the features of the current tab as you type.", use = "Tap the bar and type part of a feature name. Clear the text to see everything again."},
         {name = "Hotkey", desc = "Keyboard shortcut for the menu.", use = "Press RightShift to open or close the menu (PC only)."},
         {name = "Notifications", desc = "Small pop-ups that confirm what you just toggled.", use = "They appear automatically in the top right corner."},
+        {name = "Locked Features", desc = "Some features refuse to turn on when their requirement is not met. The card flashes red and a notification tells you why.", use = "Read the notification, meet the requirement (for example, being the Experiment) and try again."},
     }},
     {cat = "ESP", color = Color3.fromRGB(255, 105, 180), items = {
         {name = "ESP Tasks", desc = "Highlights every task object through walls and labels it with its name and progress, for example 2/4. Finished tasks turn green.", use = "Turn it on at the start of a round. Pink objects still need work, green ones are done."},
         {name = "ESP Players", desc = "Outlines other players through walls. The Experiment is red, survivors within 600 studs of the Experiment are green and show their health, everyone else is gray.", use = "Enable it to track the Experiment and see which survivors are in danger."},
-        {name = "Full Bright", desc = "Maxes out the lighting, sets daytime and removes fog so dark maps are fully visible.", use = "Toggle on for dark areas. Toggle off to restore the default lighting."},
+        {name = "Full Bright", desc = "Brightens the map and removes fog without blinding you. It is a softer boost than before, and turning it off restores your original lighting.", use = "Toggle on for dark areas and off to go back to normal."},
     }},
     {cat = "Halloween", color = Color3.fromRGB(255, 150, 60), items = {
         {name = "ESP Candies", desc = "Highlights every Candy on the map and labels it.", use = "Turn it on and follow the pink glow to find them."},
@@ -25,9 +26,9 @@ local DATA = {
     {cat = "Scientist", color = Color3.fromRGB(110, 255, 150), items = {
         {name = "Auto Patient", desc = "Solves the Patient task minigame by keeping the notes and the catcher aligned.", use = "Open the Patient task with the toggle on and the minigame plays itself."},
         {name = "Auto Generator", desc = "Solves the tube puzzle by finding a valid path and rotating the pipes for you.", use = "Enable it, then open the Tube task. It starts a moment after the grid appears."},
-        {name = "Auto Panel", desc = "Watches the sequence shown during RECEIVING in the Panel task and enters it for you when the code prompt appears.", use = "Enable it before opening the Panel task and let the sequence play."},
-        {name = "End Round", desc = "Repeatedly sends task and reward events to the server to try to finish the round quickly.", use = "Toggle on and keep it on until the round ends. Results depend on the server and it is easy to notice, so use it carefully."},
-        {name = "Spam Complete", desc = "Repeatedly sends the Complete Step event for the current task.", use = "Toggle it on while you are at a task and turn it off afterwards."},
+        {name = "Insta Complete Console Minigame", desc = "Completes the Console minigame (the frequency pattern game) the moment its window appears by sending the completion straight to the server. That console gains one step of progress.", use = "Turn it on and open any console task. It finishes right away. It cannot run together with Legit Console Minigame, so turn that one off first."},
+        {name = "Legit Console Minigame", desc = "Plays the Console minigame like a human. It watches the flashing pattern, waits for the code prompt and repeats the pattern for you on all 3 stages at a natural pace.", use = "Turn it on, open a console task and let it play. It cannot run together with Insta Complete Console Minigame."},
+        {name = "End Round", desc = "Keeps the round timer stuck at 4, which makes the round infinite while it stays on.", use = "Leave it on to stay in an endless round. You must turn it off if you want the timer to keep going and the round to end normally."},
         {name = "Anti Broken Tube", desc = "Removes the broken-pipe markers in the Tube task so every pipe can be used.", use = "Enable it before opening the Tube task, ideally together with Auto Generator."},
     }},
     {cat = "Class A", color = Color3.fromRGB(90, 170, 255), items = {
@@ -35,7 +36,7 @@ local DATA = {
         {name = "Show 9999/30 UI", desc = "Changes the cooldown text on the heal button to 9999/30. Visual only, the real cooldown does not change.", use = "Toggle it on for the look. Toggle off to stop updating the text."},
         {name = "Auto Heal", desc = "Automatically heals the nearest injured teammate, wherever they are.", use = "Toggle on and keep playing. It finds injured players by itself."},
         {name = "Auto Heal Self", desc = "Continuously heals you.", use = "Toggle on to keep your own health up."},
-        {name = "I JUST HIT THE JACKPOOOOTTTTTT", desc = "Sends bursts of heal ticks and speed boosts to injured players, a much stronger version of Auto Heal.", use = "Enable it when several teammates are hurt."},
+        {name = "I JUST HIT THE JACKPOOOOTTTTTT", desc = "Spams the server with 'healing completed' events without healing anyone. That earns you the speed boost, money and XP.", use = "Just leave it on and farm. Use it far away from everyone: it is very noisy and easy to detect."},
     }},
     {cat = "Class S", color = Color3.fromRGB(255, 80, 100), items = {
         {name = "Aimlock", desc = "While you are aiming, your camera locks onto the Experiment with ping-based prediction.", use = "Press the Aim button on the gun, then enable Aimlock. Wait for the windup and shoot."},
@@ -44,16 +45,17 @@ local DATA = {
         {name = "Silent Aim", desc = "Redirects your shot to the predicted position of the Experiment without moving your camera.", use = "Aim roughly toward the Experiment and fire normally. If shots do not register, run getgenv().FH_DEBUG = true and check the console."},
     }},
     {cat = "Experiment", color = Color3.fromRGB(180, 120, 255), items = {
-        {name = "Auto Punch", desc = "Throws punches automatically every 0.3 seconds while you are the Experiment and not stunned.", use = "Toggle it on when you are the Experiment and walk into survivors."},
-        {name = "Kill All", desc = "Moves you to the nearest survivor and attacks nonstop.", use = "Experiment only. Turn it off to get normal control back."},
+        {name = "Experiment Only", desc = "Every feature in this tab only works while you are the Experiment. If you are not, they refuse to turn on no matter how many times you tap. If you stop being the Experiment, they switch themselves off.", use = "Enable them only during rounds where you are the Experiment."},
+        {name = "Auto Punch", desc = "Throws punches automatically every 0.3 seconds while you are not stunned.", use = "Toggle it on and walk into survivors."},
+        {name = "Kill All", desc = "Moves you to the nearest survivor and attacks nonstop.", use = "Turn it off to get normal control back."},
         {name = "360 Hitbox", desc = "Every punch also sends 36 hits in a circle around you.", use = "Toggle it on and punch normally."},
-        {name = "Always Max Speed", desc = "Keeps your walk speed at 27 while you are the Experiment.", use = "Toggle it on while chasing survivors."},
-        {name = "Anti Stun", desc = "Forces stun values on your character back to off.", use = "Enable it before a fight. It hooks your current character, so toggle it again after you respawn."},
+        {name = "Always Max Speed", desc = "Keeps your walk speed at 27.", use = "Toggle it on while chasing survivors."},
+        {name = "Anti Stun", desc = "Forces stun values on your character back to off, and re-applies itself after you respawn.", use = "Enable it before a fight."},
     }},
     {cat = "Extra Stuff", color = Color3.fromRGB(255, 220, 90), items = {
         {name = "Inf Stamina", desc = "Keeps your stamina full. Hold Shift or the sprint button to run at 30. Walking speed is 10, and your speed stays at 10 while you are aiming.", use = "Toggle it on and sprint as much as you like."},
         {name = "Noclip", desc = "Disables collisions so you can walk through walls.", use = "Toggle it on to pass through objects and off before you fall off the map."},
-        {name = "Hide Information", desc = "Replaces your username and display name with Sasha's Protection in every text on screen, including name tags and chat. It only changes what you see, other players still see your real name.", use = "Enable it before recording or streaming. Disable it to restore the original texts."},
+        {name = "Hide Information", desc = "Instantly replaces your username and display name with Sasha's Protection in every text on screen, including new windows, name tags and chat. It only changes what you see, other players still see your real name.", use = "Enable it before recording or streaming. Disable it to restore the original texts."},
         {name = "Lock Open Button", desc = "Locks the FH button in place so it cannot be dragged by accident. Tapping it still opens the menu.", use = "Move the button where you want it, then enable the lock. A small padlock appears on the button."},
         {name = "Music ON/OFF", desc = "Plays a looping track from the playlist.", use = "Toggle it on, pick a song from the list and drag the slider to change the volume."},
     }},
@@ -72,7 +74,7 @@ local function addCard(group, it)
     local head = new("TextButton", {Size = UDim2.new(1, 0, 0, 42), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, LayoutOrder = 1}, card)
     local dot = new("Frame", {Size = UDim2.new(0, 8, 0, 8), Position = UDim2.new(0, 14, 0.5, -4), BackgroundColor3 = group.color, BorderSizePixel = 0}, head)
     round(dot)
-    new("TextLabel", {
+    local title = new("TextLabel", {
         Size = UDim2.new(1, -70, 1, 0), Position = UDim2.new(0, 32, 0, 0), BackgroundTransparency = 1, Text = it.name,
         TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd
     }, head)
@@ -81,31 +83,56 @@ local function addCard(group, it)
         TextColor3 = C.accent, Font = Enum.Font.GothamBlack, TextSize = 16
     }, head)
 
-    local body = new("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = false, LayoutOrder = 2}, card)
-    new("UIPadding", {PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16), PaddingBottom = UDim.new(0, 12)}, body)
-    new("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, body)
+    local clip = new("CanvasGroup", {
+        Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, GroupTransparency = 1, LayoutOrder = 2, BorderSizePixel = 0
+    }, card)
+    local content = new("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1}, clip)
+    new("UIPadding", {PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16), PaddingBottom = UDim.new(0, 12)}, content)
+    new("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, content)
 
-    local function block(order, title, color, text)
+    local function block(order, label, color, text)
         new("TextLabel", {
-            Size = UDim2.new(1, 0, 0, 14), BackgroundTransparency = 1, Text = title, TextColor3 = color,
+            Size = UDim2.new(1, 0, 0, 14), BackgroundTransparency = 1, Text = label, TextColor3 = color,
             Font = Enum.Font.GothamBlack, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = order
-        }, body)
+        }, content)
         new("TextLabel", {
             Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Text = text,
             TextColor3 = C.text, Font = Enum.Font.Gotham, TextSize = 12, TextWrapped = true,
             TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = order + 1
-        }, body)
+        }, content)
     end
     block(1, "WHAT IT DOES", C.accent, it.desc)
     block(3, "HOW TO USE", C.accent3, it.use)
 
-    local open = false
+    local open, anim = false, 0
     head.MouseButton1Click:Connect(function()
         open = not open
-        FH.sfx("button", 1, 1.3)
-        body.Visible = open
-        tween(chev, 0.2, {Rotation = open and 90 or 0})
-        tween(s, 0.2, {Color = open and group.color or C.border, Transparency = open and 0.3 or 0.7})
+        anim = anim + 1
+        local my = anim
+        FH.sfx("button", 1, open and 1.3 or 1)
+        local scale = (FH.us and FH.us.Scale > 0) and FH.us.Scale or 1
+        if open then
+            local h = content.AbsoluteSize.Y / scale
+            if h < 10 then
+                task.wait()
+                h = content.AbsoluteSize.Y / scale
+                if h < 10 then h = 100 end
+            end
+            if my ~= anim then return end
+            tween(clip, 0.38, {Size = UDim2.new(1, 0, 0, h), GroupTransparency = 0}, Enum.EasingStyle.Quint)
+        else
+            tween(clip, 0.26, {Size = UDim2.new(1, 0, 0, 0), GroupTransparency = 1}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        end
+        tween(chev, 0.3, {Rotation = open and 90 or 0}, Enum.EasingStyle.Back)
+        tween(s, 0.3, {Color = open and group.color or C.border, Transparency = open and 0.25 or 0.7})
+        tween(title, 0.2, {TextColor3 = open and Color3.new(1, 1, 1) or C.text})
+        tween(card, 0.3, {BackgroundColor3 = open and Color3.fromRGB(46, 28, 62) or C.bg_card})
+    end)
+    head.MouseEnter:Connect(function()
+        if not open then tween(s, 0.15, {Transparency = 0.4}) end
+    end)
+    head.MouseLeave:Connect(function()
+        if not open then tween(s, 0.15, {Transparency = 0.7}) end
     end)
     entrance(card)
 end
