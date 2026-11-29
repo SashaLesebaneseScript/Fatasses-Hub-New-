@@ -6,28 +6,17 @@ local C = FH.C
 FH.espTasksCache = {}
 FH.espPlayersCache = {}
 
-local function findTaskModel(obj)
-    local ad = obj.Adornee
-    if ad and (ad:IsA("Model") or ad:IsA("BasePart")) then return ad end
+local MAP_TYPE = {Map1 = "Patient", Map2 = "Tube", Map3 = "Panel"}
+
+local function nearestAdornable(obj)
     local cur = obj.Parent
-    while cur do
-        local p = cur.Parent
-        if p and (p.Name == "Map1" or p.Name == "Map2" or p.Name == "Map3") then
+    while cur and cur ~= workspace do
+        if cur:IsA("Model") or cur:IsA("BasePart") then
             return cur
         end
-        cur = p
+        cur = cur.Parent
     end
     return obj.Parent
-end
-
-local function getTaskName(taskModel)
-    local map = taskModel.Parent
-    if not map then return taskModel.Name end
-    local num = taskModel.Name:match("%d+") or ""
-    if map.Name == "Map1" then return "Patient " .. num end
-    if map.Name == "Map2" then return "Tube " .. num end
-    if map.Name == "Map3" then return "Panel " .. num end
-    return taskModel.Name
 end
 
 FH.startESP = function(v)
@@ -41,36 +30,50 @@ FH.startESP = function(v)
     end
     task.spawn(function()
         while FH.on.espActive do
+            local maps = {
+                Map1 = WS:FindFirstChild("Map1"),
+                Map2 = WS:FindFirstChild("Map2"),
+                Map3 = WS:FindFirstChild("Map3"),
+            }
+            local function taskTypeFor(obj)
+                for mapName, label in pairs(MAP_TYPE) do
+                    local map = maps[mapName]
+                    if map and obj:IsDescendantOf(map) then return label end
+                end
+                return nil
+            end
+
             for _, obj in ipairs(WS:GetDescendants()) do
-                if obj:IsA("BillboardGui") then
+                if obj:IsA("BillboardGui") and not FH.espTasksCache[obj] then
                     local txt = obj:FindFirstChildWhichIsA("TextLabel")
                     if txt and txt.Text:match("%d+/%d+") then
                         local progress = txt.Text
                         local isComplete = (progress == "4/4")
-                        local taskModel = findTaskModel(obj)
+                        local label = taskTypeFor(obj) or "Task"
+                        local adornee = nearestAdornable(obj)
 
-                        if taskModel and not FH.espTasksCache[taskModel] then
+                        if adornee then
                             local color = isComplete and Color3.fromRGB(152, 255, 152) or C.accent
 
                             local hl = Instance.new("Highlight")
-                            hl.Parent = taskModel
-                            hl.Adornee = taskModel
+                            hl.Adornee = adornee
                             hl.FillColor = color
                             hl.OutlineColor = Color3.new(1,1,1)
                             hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                            hl.Parent = adornee
 
                             local bg = Instance.new("BillboardGui")
-                            bg.Parent = taskModel
-                            bg.Adornee = taskModel
+                            bg.Adornee = adornee
                             bg.Size = UDim2.new(0, 120, 0, 40)
                             bg.StudsOffset = Vector3.new(0, 2, 0)
                             bg.AlwaysOnTop = true
+                            bg.Parent = adornee
 
                             local nameTxt = Instance.new("TextLabel", bg)
                             nameTxt.Size = UDim2.new(1, 0, 0.5, 0)
                             nameTxt.Position = UDim2.new(0, 0, 0.5, 0)
                             nameTxt.BackgroundTransparency = 1
-                            nameTxt.Text = getTaskName(taskModel)
+                            nameTxt.Text = label
                             nameTxt.TextColor3 = color
                             nameTxt.TextStrokeTransparency = 0
                             nameTxt.Font = Enum.Font.GothamBold
@@ -86,24 +89,23 @@ FH.startESP = function(v)
                             progTxt.Font = Enum.Font.GothamBold
                             progTxt.TextScaled = true
 
-                            FH.espTasksCache[taskModel] = {hl = hl, bg = bg, txt = nameTxt, progTxt = progTxt, baseText = txt}
+                            FH.espTasksCache[obj] = {hl = hl, bg = bg, txt = nameTxt, progTxt = progTxt, baseText = txt}
                         end
                     end
                 end
             end
 
-            for taskModel, data in pairs(FH.espTasksCache) do
-                if not taskModel.Parent or not data.baseText.Parent then
+            for obj, data in pairs(FH.espTasksCache) do
+                if not obj.Parent or not data.baseText.Parent then
                     if data.hl then data.hl:Destroy() end
                     if data.bg then data.bg:Destroy() end
-                    FH.espTasksCache[taskModel] = nil
+                    FH.espTasksCache[obj] = nil
                 else
                     local progress = data.baseText.Text
                     local isComplete = (progress == "4/4")
                     local color = isComplete and Color3.fromRGB(152, 255, 152) or C.accent
 
                     data.hl.FillColor = color
-                    data.txt.Text = getTaskName(taskModel)
                     data.txt.TextColor3 = color
                     data.progTxt.Text = progress
                     data.progTxt.TextColor3 = color
@@ -230,11 +232,11 @@ FH.panel = function()
                         Ambient = L.Ambient, OutdoorAmbient = L.OutdoorAmbient
                     }
                 end
-                L.Brightness = 2
+                L.Brightness = 1
                 L.ClockTime = 14
                 L.FogEnd = 100000
-                L.Ambient = Color3.fromRGB(150, 150, 150)
-                L.OutdoorAmbient = Color3.fromRGB(160, 160, 160)
+                L.Ambient = Color3.fromRGB(110, 110, 110)
+                L.OutdoorAmbient = Color3.fromRGB(120, 120, 120)
             elseif fbSaved then
                 for k, val in pairs(fbSaved) do L[k] = val end
                 fbSaved = nil
