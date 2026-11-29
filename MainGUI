@@ -251,7 +251,7 @@ local TIPS = {
     "Inf Stamina keeps you sprinting at full speed",
     "Noclip lets you slip through walls",
     "Auto Generator solves the tube puzzle for you",
-    "Auto Panel memorizes the sequence and replays it",
+    "Legit Console Minigame repeats the pattern for you",
     "Anti Stun keeps stuns from slowing you down",
     "Every toggle pops up a small notification",
     "Tabs on the left, features on the right",
@@ -734,7 +734,21 @@ FH.crearOpcion = function(nombre, cb)
     setV(es, false)
 
     hit.MouseButton1Click:Connect(function()
-        es = not es
+        local newState = not es
+        if newState and cb then
+            local ok, res, reason = pcall(cb, true)
+            if ok and res == false then
+                FH.sfx("toggle_off")
+                s.Color = C.danger
+                s.Transparency = 0.1
+                tween(s, 0.6, {Color = C.border, Transparency = 0.7})
+                FH.notify(nombre, reason or "Unavailable right now", "off")
+                return
+            end
+        elseif cb then
+            pcall(cb, false)
+        end
+        es = newState
         FH.est[nombre] = es
         activeCount = activeCount + (es and 1 or -1)
         refreshCount()
@@ -743,7 +757,6 @@ FH.crearOpcion = function(nombre, cb)
         local sc = us.Scale > 0 and us.Scale or 1
         ripple(o, (sw.AbsolutePosition.X - o.AbsolutePosition.X + sw.AbsoluteSize.X / 2) / sc, (sw.AbsolutePosition.Y - o.AbsolutePosition.Y + sw.AbsoluteSize.Y / 2) / sc, es and C.accent or C.text_sub)
         FH.notify(nombre, es and "Enabled" or "Disabled", es and "on" or "off")
-        if cb then pcall(cb, es) end
     end)
     hit.MouseEnter:Connect(function() tween(l, 0.12, {TextColor3 = WHITE}) end)
     hit.MouseLeave:Connect(function() tween(l, 0.12, {TextColor3 = C.text}) end)
