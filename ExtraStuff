@@ -15,6 +15,7 @@ FH.MUSIC_LIST = {
     {name="Looping The Rooms",id="rbxassetid://116273924154778"}
 }
 local music = nil
+local currentSong = nil
 
 local function playMusic(id)
     if music then music:Destroy() end
@@ -24,10 +25,179 @@ local function playMusic(id)
     music.Looped = true
     music.Parent = FH.SS
     music:Play()
+    currentSong = id
 end
 
 local function stopMusic()
     if music then music:Destroy(); music = nil end
+    currentSong = nil
+end
+
+local REPL = "Sasha's Protection"
+local MASK = "\1FHMASK\1"
+local hideOn = false
+local hideToken = 0
+local origText = setmetatable({}, {__mode = "k"})
+local hooked = setmetatable({}, {__mode = "k"})
+local hideConns = {}
+local TEXT_CLASSES = {TextLabel = true, TextButton = true}
+
+local function escPattern(s)
+    return (s:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0"))
+end
+local REPL_PATTERN = escPattern(REPL)
+
+local function getNames()
+    local list = {}
+    local a, b = LP.Name, LP.DisplayName
+    if a and #a >= 3 then table.insert(list, a) end
+    if b and #b >= 3 and b ~= a then table.insert(list, b) end
+    table.sort(list, function(x, y) return #x > #y end)
+    return list
+end
+
+local function ireplace(s, find, rep)
+    local lower, lf = s:lower(), find:lower()
+    local out, i = {}, 1
+    while true do
+        local a, b = lower:find(lf, i, true)
+        if not a then
+            table.insert(out, s:sub(i))
+            break
+        end
+        table.insert(out, s:sub(i, a - 1))
+        table.insert(out, rep)
+        i = b + 1
+    end
+    return table.concat(out)
+end
+
+local function convert(text)
+    local names = getNames()
+    if #names == 0 then return text end
+    local lower = text:lower()
+    local hit = false
+    for _, n in ipairs(names) do
+        if lower:find(n:lower(), 1, true) then hit = true break end
+    end
+    if not hit then return text end
+    local masked = text:gsub(REPL_PATTERN, MASK)
+    for _, n in ipairs(names) do
+        masked = ireplace(masked, n, MASK)
+    end
+    return (masked:gsub(MASK, function() return REPL end))
+end
+
+local function process(inst, hookAlways)
+    if not hideOn or not TEXT_CLASSES[inst.ClassName] then return end
+    local ok, cur = pcall(function() return inst.Text end)
+    if not ok or type(cur) ~= "string" or cur == "" then return end
+    local new = convert(cur)
+    local changed = new ~= cur
+    if changed then
+        origText[inst] = cur
+        pcall(function() inst.Text = new end)
+    end
+    if (changed or hookAlways) and not hooked[inst] then
+        hooked[inst] = inst:GetPropertyChangedSignal("Text"):Connect(function()
+            process(inst, false)
+        end)
+    end
+end
+
+local function scanRoot(root, token)
+    local ok, list = pcall(function() return root:GetDescendants() end)
+    if not ok then return end
+    for i, d in ipairs(list) do
+        if not hideOn or token ~= hideToken then return end
+        process(d, false)
+        if i % 300 == 0 then task.wait() end
+    end
+end
+
+local function hideHumanoid()
+    local c = LP.Character
+    local h = c and c:FindFirstChildOfClass("Humanoid")
+    if h and hideOn then
+        pcall(function() h.DisplayName = REPL end)
+    end
+end
+
+local function restoreAll()
+    for _, c in pairs(hooked) do
+        pcall(function() c:Disconnect() end)
+    end
+    hooked = setmetatable({}, {__mode = "k"})
+    for inst, txt in pairs(origText) do
+        if inst and inst.Parent then
+            pcall(function() inst.Text = txt end)
+        end
+    end
+    origText = setmetatable({}, {__mode = "k"})
+    local c = LP.Character
+    local h = c and c:FindFirstChildOfClass("Humanoid")
+    if h then
+        pcall(function() h.DisplayName = LP.DisplayName end)
+    end
+end
+
+local function stopHide()
+    hideOn = false
+    hideToken = hideToken + 1
+    for _, c in ipairs(hideConns) do
+        pcall(function() c:Disconnect() end)
+    end
+    hideConns = {}
+    restoreAll()
+    if FH.profileAvatar then FH.profileAvatar.ImageTransparency = 0 end
+end
+
+local function startHide()
+    if hideOn then return end
+    hideOn = true
+    hideToken = hideToken + 1
+    local token = hideToken
+
+    local roots = {}
+    local pg = LP:FindFirstChild("PlayerGui")
+    if pg then table.insert(roots, pg) end
+    local okc, cg = pcall(function() return game:GetService("CoreGui") end)
+    if okc and cg then table.insert(roots, cg) end
+    table.insert(roots, workspace)
+
+    for _, r in ipairs(roots) do
+        local ok, conn = pcall(function()
+            return r.DescendantAdded:Connect(function(d)
+                if TEXT_CLASSES[d.ClassName] then
+                    task.defer(process, d, true)
+                end
+            end)
+        end)
+        if ok and conn then table.insert(hideConns, conn) end
+    end
+    table.insert(hideConns, LP.CharacterAdded:Connect(function()
+        task.wait(1)
+        hideHumanoid()
+    end))
+
+    hideHumanoid()
+    if FH.profileAvatar then FH.profileAvatar.ImageTransparency = 1 end
+
+    task.spawn(function()
+        for _, r in ipairs(roots) do
+            scanRoot(r, token)
+        end
+        while hideOn and token == hideToken do
+            task.wait(1.5)
+            if pg then scanRoot(pg, token) end
+            if okc and cg then scanRoot(cg, token) end
+            hideHumanoid()
+        end
+    end)
+end
+
+local function setHide(v)
+    if v then startHide() else stopHide() end
 end
 
 RS.RenderStepped:Connect(function()
@@ -109,9 +279,12 @@ FH.panel = function()
     origPanel()
     if FH.pestana ~= "Extra Stuff" then return end
     local opt = FH.crearOpcion
+    local K = FH.UIKit
 
     opt("Inf Stamina", function(v) FH.sashaSprint = v end)
     opt("Noclip", function(v) FH.noclipActive = v end)
+    opt("Hide Information", function(v) setHide(v) end)
+    opt("Lock Open Button", function(v) if FH.setOrbLocked then FH.setOrbLocked(v) end end)
 
     opt("Music ON/OFF", function(v)
         if v then
@@ -122,61 +295,108 @@ FH.panel = function()
     end)
 
     local songList = Instance.new("ScrollingFrame", FH.oc)
-    songList.Size = UDim2.new(1, -6, 0, 120)
+    songList:SetAttribute("FH_Name", "Playlist")
+    songList.Size = UDim2.new(1, -6, 0, 132)
     songList.BackgroundColor3 = C.bg_card
-    songList.BackgroundTransparency = .2
+    songList.BackgroundTransparency = .1
     songList.BorderSizePixel = 0
     songList.ScrollBarThickness = 3
     songList.ScrollBarImageColor3 = C.accent
     songList.CanvasSize = UDim2.new(0, 0, 0, 0)
     songList.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    Instance.new("UICorner", songList).CornerRadius = UDim.new(0, 10)
+    Instance.new("UICorner", songList).CornerRadius = UDim.new(0, 12)
+    local sPad = Instance.new("UIPadding", songList)
+    sPad.PaddingTop = UDim.new(0, 6)
+    sPad.PaddingBottom = UDim.new(0, 6)
+    sPad.PaddingLeft = UDim.new(0, 6)
+    sPad.PaddingRight = UDim.new(0, 6)
     local sLayout = Instance.new("UIListLayout", songList)
-    sLayout.Padding = UDim.new(0, 4)
+    sLayout.Padding = UDim.new(0, 5)
+
+    local buttons = {}
+    local function refreshSongs()
+        for id, data in pairs(buttons) do
+            local on = (currentSong == id)
+            data.btn.BackgroundColor3 = on and C.accent or C.bg_dark
+            data.label.TextColor3 = on and Color3.new(1, 1, 1) or C.text
+            data.dot.Visible = on
+        end
+    end
 
     for i, song in ipairs(FH.MUSIC_LIST) do
         local b = Instance.new("TextButton", songList)
-        b.Size = UDim2.new(1, -10, 0, 28)
+        b.Size = UDim2.new(1, 0, 0, 28)
         b.BackgroundColor3 = C.bg_dark
-        b.Text = song.name
-        b.TextColor3 = C.text
-        b.Font = Enum.Font.GothamBold
-        b.TextScaled = true
+        b.Text = ""
+        b.AutoButtonColor = false
         b.BorderSizePixel = 0
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+        local lbl = Instance.new("TextLabel", b)
+        lbl.Size = UDim2.new(1, -34, 1, 0)
+        lbl.Position = UDim2.new(0, 12, 0, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Text = song.name
+        lbl.TextColor3 = C.text
+        lbl.Font = Enum.Font.GothamBold
+        lbl.TextSize = 13
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        local dot = Instance.new("Frame", b)
+        dot.Size = UDim2.new(0, 8, 0, 8)
+        dot.Position = UDim2.new(1, -18, 0.5, -4)
+        dot.BackgroundColor3 = Color3.new(1, 1, 1)
+        dot.BorderSizePixel = 0
+        dot.Visible = false
+        Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+        buttons[song.id] = {btn = b, label = lbl, dot = dot}
         b.MouseButton1Click:Connect(function()
+            FH.sfx("button", 1, 1.2)
             playMusic(song.id)
+            refreshSongs()
+            if FH.notify then FH.notify("Now Playing", song.name, "info") end
         end)
     end
+    refreshSongs()
 
     local volFrame = Instance.new("Frame", FH.oc)
-    volFrame.Size = UDim2.new(1, -6, 0, 34)
+    volFrame:SetAttribute("FH_Name", "Volume")
+    volFrame.Size = UDim2.new(1, -6, 0, 40)
     volFrame.BackgroundColor3 = C.bg_card
-    volFrame.BackgroundTransparency = .2
+    volFrame.BackgroundTransparency = .1
     volFrame.BorderSizePixel = 0
-    Instance.new("UICorner", volFrame).CornerRadius = UDim.new(0, 10)
+    Instance.new("UICorner", volFrame).CornerRadius = UDim.new(0, 12)
 
     local volText = Instance.new("TextLabel", volFrame)
     volText.Size = UDim2.new(0, 60, 1, 0)
-    volText.Position = UDim2.new(0, 10, 0, 0)
+    volText.Position = UDim2.new(0, 14, 0, 0)
     volText.BackgroundTransparency = 1
     volText.Text = "Volume"
     volText.TextColor3 = C.text
     volText.Font = Enum.Font.GothamBold
-    volText.TextScaled = true
+    volText.TextSize = 13
+    volText.TextXAlignment = Enum.TextXAlignment.Left
 
     local volBar = Instance.new("Frame", volFrame)
-    volBar.Size = UDim2.new(1, -90, 0, 10)
-    volBar.Position = UDim2.new(0, 75, 0.5, -5)
+    volBar.Size = UDim2.new(1, -100, 0, 10)
+    volBar.Position = UDim2.new(0, 82, 0.5, -5)
     volBar.BackgroundColor3 = C.bg_dark
     volBar.BorderSizePixel = 0
     Instance.new("UICorner", volBar).CornerRadius = UDim.new(1, 0)
 
     local volFill = Instance.new("Frame", volBar)
     volFill.Size = UDim2.new(FH.musicVolume, 0, 1, 0)
-    volFill.BackgroundColor3 = C.accent
+    volFill.BackgroundColor3 = Color3.new(1, 1, 1)
     volFill.BorderSizePixel = 0
     Instance.new("UICorner", volFill).CornerRadius = UDim.new(1, 0)
+    local vg = Instance.new("UIGradient", volFill)
+    vg.Color = ColorSequence.new(C.accent, C.accent3)
+
+    local volKnob = Instance.new("Frame", volFill)
+    volKnob.Size = UDim2.new(0, 16, 0, 16)
+    volKnob.Position = UDim2.new(1, 0, 0.5, 0)
+    volKnob.AnchorPoint = Vector2.new(.5, .5)
+    volKnob.BackgroundColor3 = Color3.new(1, 1, 1)
+    volKnob.BorderSizePixel = 0
+    Instance.new("UICorner", volKnob).CornerRadius = UDim.new(1, 0)
 
     local draggingVol = false
     local function updateVol(x)
