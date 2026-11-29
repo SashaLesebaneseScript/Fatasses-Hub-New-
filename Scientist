@@ -3,10 +3,17 @@ if not FH or not FH.p1 then return end
 local RS, PL, LP, RST = FH.RS, FH.PL, FH.LP, FH.RST
 local C = FH.C
 
-FH.startAP = function()
+local PATIENT_STEPS = 1
+
+FH.patientLegit = false
+FH.patientInsta = false
+FH.patientTaskId = nil
+FH.instaAll = false
+
+FH.startPatientLegit = function()
     if FH.apConn then return end
     FH.apConn = RS.Heartbeat:Connect(function()
-        if not FH.autoPatientLegit then return end
+        if not FH.patientLegit then return end
         local gui = LP.PlayerGui:FindFirstChild("TaskGuiMap1")
         if not gui or not gui.Enabled then return end
         local fm = gui:FindFirstChild("Frame")
@@ -28,6 +35,75 @@ FH.startAP = function()
         catcher.Rotation = math.deg(ac)+90
     end)
 end
+
+local function patientGui()
+    local pg = LP:FindFirstChild("PlayerGui")
+    local gui = pg and pg:FindFirstChild("TaskGuiMap1")
+    if gui and gui.Enabled then return gui end
+    return nil
+end
+
+local function completePatient(taskId)
+    local TR = RST:FindFirstChild("TaskRemote")
+    if not TR or not taskId then return end
+    for _ = 1, PATIENT_STEPS do
+        pcall(function() TR:FireServer("CompleteStep", taskId) end)
+        task.wait(0.05)
+    end
+end
+
+FH.instaPatientNow = function()
+    if patientGui() and FH.patientTaskId then
+        task.spawn(completePatient, FH.patientTaskId)
+    end
+end
+
+local function completeAllClasses(taskId)
+    local TR = RST:FindFirstChild("TaskRemote")
+    if not TR or not taskId then return end
+    for i = 1, 4 do
+        pcall(function() TR:FireServer("CompleteStep", taskId) end)
+        task.wait(0.05)
+    end
+end
+
+task.spawn(function()
+    local TR = RST:WaitForChild("TaskRemote", 15)
+    if not TR then return end
+    
+    TR.OnClientEvent:Connect(function(action, taskId, guiName)
+        if action ~= "OpenGui" then return end
+        
+        if FH.instaAll then
+            task.spawn(completeAllClasses, taskId)
+            return
+        end
+
+        if guiName == "TaskGuiMap1" then
+            FH.patientTaskId = taskId
+            if FH.patientInsta then
+                task.wait(0.05)
+                if FH.patientInsta and patientGui() and FH.patientTaskId == taskId then
+                    completePatient(taskId)
+                end
+            end
+        elseif guiName == "TaskGuiMap2" then
+            if FH.instaTube then
+                task.spawn(completeAllClasses, taskId)
+            end
+        elseif guiName == "TaskGuiMap3" then
+            FH.consoleTaskId = taskId
+            if FH.consoleInsta then
+                task.wait(0.05)
+                local g = LP.PlayerGui:FindFirstChild("TaskGuiMap3")
+                if FH.consoleInsta and g and g.Enabled and FH.consoleTaskId == taskId then
+                    local TR = RST:FindFirstChild("TaskRemote")
+                    if TR then pcall(function() TR:FireServer("CompleteStep", taskId) end) end
+                end
+            end
+        end
+    end)
+end)
 
 local SIDES = {["Straight"]={0,2}, ["Corner"]={1,2}, ["Endpoint"]={2}, ["TPipe"]={1,2,3}}
 local OPU = {2,3,0,1}
@@ -375,27 +451,6 @@ hookConsole = function()
 end
 
 task.spawn(function()
-    local TR = RST:WaitForChild("TaskRemote", 15)
-    if not TR then return end
-    TR.OnClientEvent:Connect(function(action, taskId, guiName)
-        if action ~= "OpenGui" then return end
-        if guiName and guiName ~= "TaskGuiMap3" then return end
-        FH.consoleTaskId = taskId
-        consoleSession = consoleSession + 1
-        consoleSeq, consoleRecording, consolePlaying = {}, false, false
-        if FH.consoleInsta then
-            task.spawn(function()
-                task.wait(0.05)
-                local gui = LP.PlayerGui:FindFirstChild("TaskGuiMap3")
-                if FH.consoleInsta and gui and gui.Enabled and FH.consoleTaskId == taskId then
-                    completeConsole(taskId)
-                end
-            end)
-        end
-    end)
-end)
-
-task.spawn(function()
     while true do
         task.wait(0.1)
         if FH.consoleLegit and not FH.consoleInsta then
@@ -416,16 +471,40 @@ FH.panel = function()
     origPanel()
     if FH.pestana ~= "Scientist" then return end
     local opt = FH.crearOpcion
-    opt("Auto Patient", function(v) FH.autoPatientLegit = v; if v then FH.startAP() end end)
-    opt("Auto Generator", function(v) FH.autoTubeLegit = v; if v then FH.startGen() end end)
+    opt("Auto Patient Legit", function(v)
+        if v and (FH.patientInsta or FH.instaAll) then return false end
+        FH.patientLegit = v
+        if v then FH.startPatientLegit() end
+    end)
+    opt("Patient Insta Complete", function(v)
+        if v and (FH.patientLegit or FH.instaAll) then return false end
+        FH.patientInsta = v
+        if v then FH.instaPatientNow() end
+    end)
+    opt("Auto Generator", function(v) 
+        if v and FH.instaAll then return false end
+        FH.autoTubeLegit = v
+        if v then FH.startGen() end 
+    end)
     opt("Insta Complete Console Minigame", function(v)
-        if v and FH.consoleLegit then return false, "Disable Legit Console first" end
+        if v and (FH.consoleLegit or FH.instaAll) then return false end
         FH.consoleInsta = v
         if v then FH.instaConsoleNow() end
     end)
     opt("Legit Console Minigame", function(v)
-        if v and FH.consoleInsta then return false, "Disable Insta Complete first" end
+        if v and (FH.consoleInsta or FH.instaAll) then return false end
         FH.consoleLegit = v
+    end)
+    opt("Insta Complete (All)", function(v)
+        FH.instaAll = v
+        if v then
+            FH.patientLegit = false
+            FH.patientInsta = false
+            FH.autoTubeLegit = false
+            FH.consoleLegit = false
+            FH.consoleInsta = false
+        end
+        FH.panel()
     end)
     opt("End Round", function(v) FH.on.endRound = v; FH.startEndRound(v) end)
     opt("Anti Broken Tube", function(v) FH.antiBrokenTube = v; if v then FH.startAB() end end)
