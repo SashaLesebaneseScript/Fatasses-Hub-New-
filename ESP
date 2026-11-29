@@ -6,6 +6,20 @@ local C = FH.C
 FH.espTasksCache = {}
 FH.espPlayersCache = {}
 
+local function findTaskModel(obj)
+    local ad = obj.Adornee
+    if ad and (ad:IsA("Model") or ad:IsA("BasePart")) then return ad end
+    local cur = obj.Parent
+    while cur do
+        local p = cur.Parent
+        if p and (p.Name == "Map1" or p.Name == "Map2" or p.Name == "Map3") then
+            return cur
+        end
+        cur = p
+    end
+    return obj.Parent
+end
+
 local function getTaskName(taskModel)
     local map = taskModel.Parent
     if not map then return taskModel.Name end
@@ -33,7 +47,7 @@ FH.startESP = function(v)
                     if txt and txt.Text:match("%d+/%d+") then
                         local progress = txt.Text
                         local isComplete = (progress == "4/4")
-                        local taskModel = obj.Parent
+                        local taskModel = findTaskModel(obj)
 
                         if taskModel and not FH.espTasksCache[taskModel] then
                             local color = isComplete and Color3.fromRGB(152, 255, 152) or C.accent
