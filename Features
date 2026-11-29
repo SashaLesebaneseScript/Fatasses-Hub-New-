@@ -4,6 +4,7 @@ local K = FH.UIKit
 if not K then return end
 local C = FH.C
 local RS = FH.RS
+local TextService = game:GetService("TextService")
 local new, corner, round, stroke, tween, entrance = K.new, K.corner, K.round, K.stroke, K.tween, K.entrance
 
 local DATA = {
@@ -25,12 +26,15 @@ local DATA = {
         {name = "Get all Candies", desc = "Teleports you to the nearest Candy again and again until none are left.", use = "Turn it on, stay still, and turn it off when you have enough. Avoid using it when the Experiment is close."},
     }},
     {cat = "Scientist", color = Color3.fromRGB(110, 255, 150), items = {
-        {name = "Auto Patient", desc = "Solves the Patient task minigame by keeping the notes and the catcher aligned.", use = "Open the Patient task with the toggle on and the minigame plays itself."},
-        {name = "Auto Generator", desc = "Solves the tube puzzle by finding a valid path and rotating the pipes for you.", use = "Enable it, then open the Tube task. It starts a moment after the grid appears."},
+        {name = "Auto Catcher (Legit)", desc = "Plays the Patient catcher minigame for you, keeping the catcher lined up with every incoming note so it is caught every time.", use = "Turn it on, open a Patient task and let it play. It cannot run together with Insta Patient."},
+        {name = "Insta Patient", desc = "Completes the Patient task the moment its window appears by sending the completion straight to the server. Each use adds one step of progress to that task.", use = "Turn it on and open a Patient task. It finishes right away. It cannot run together with Auto Catcher (Legit)."},
+        {name = "Auto Tube (Legit)", desc = "Solves the tube puzzle like a human would: it finds a working path from start to end, rotates the right pipes to build it, and also rotates the broken pipes out of the way so they cannot ruin the path.", use = "Turn it on, open a Tube task and let it click through the pipes. It cannot run together with Insta Tube."},
+        {name = "Insta Tube", desc = "Completes the Tube task the moment its window appears by sending the completion straight to the server. Each use adds one step of progress to that task.", use = "Turn it on and open a Tube task. It finishes right away. It cannot run together with Auto Tube (Legit)."},
         {name = "Insta Complete Console Minigame", desc = "Completes the Console minigame (the frequency pattern game) the moment its window appears by sending the completion straight to the server. That console gains one step of progress.", use = "Turn it on and open any console task. It finishes right away. It cannot run together with Legit Console Minigame, so turn that one off first."},
         {name = "Legit Console Minigame", desc = "Plays the Console minigame like a human. It watches the flashing pattern, waits for the code prompt and repeats the pattern for you on all 3 stages at a natural pace.", use = "Turn it on, open a console task and let it play. It cannot run together with Insta Complete Console Minigame."},
+        {name = "Insta Complete All Classes", desc = "Completes any task the instant you open it, no matter your class. Class A, Class S and the Experiment normally get a 'Not my job' warning instead of the real minigame, but this sends the completion straight to the server anyway, bypassing that warning entirely.", use = "Turn it on before interacting with any task station. It overrides every other task toggle while active."},
         {name = "End Round", desc = "Keeps the round timer stuck at 4, which makes the round infinite while it stays on.", use = "Leave it on to stay in an endless round. You must turn it off if you want the timer to keep going and the round to end normally."},
-        {name = "Anti Broken Tube", desc = "Removes the broken-pipe markers in the Tube task so every pipe can be used.", use = "Enable it before opening the Tube task, ideally together with Auto Generator."},
+        {name = "Anti Broken Tube", desc = "Removes the broken-pipe markers in the Tube task so every pipe can be used.", use = "Enable it before opening the Tube task, ideally together with Auto Tube (Legit)."},
     }},
     {cat = "Class A", color = Color3.fromRGB(90, 170, 255), items = {
         {name = "Infinite Healing Range", desc = "Lets your healing reach players at any distance.", use = "Enable it together with Auto Heal."},
@@ -64,6 +68,17 @@ local DATA = {
 
 local function scaleOf()
     return (FH.us and FH.us.Scale > 0) and FH.us.Scale or 1
+end
+
+local function textHeight(text, width)
+    local p = Instance.new("GetTextBoundsParams")
+    p.Text = text
+    p.Font = Font.fromEnum(Enum.Font.Gotham)
+    p.Size = 12
+    p.Width = math.max(40, width)
+    local ok, v = pcall(function() return TextService:GetTextBoundsAsync(p) end)
+    if ok and v then return math.ceil(v.Y) end
+    return nil
 end
 
 local function addCard(group, it)
@@ -112,27 +127,47 @@ local function addCard(group, it)
     block(1, "WHAT IT DOES", C.accent, it.desc)
     block(3, "HOW TO USE", C.accent3, it.use)
 
-    local function contentHeight()
-        return math.ceil(content.AbsoluteSize.Y / scaleOf())
+    local function calcHeight()
+        local sc = scaleOf()
+        local cardWidth = FH.oc.AbsoluteSize.X / sc - 14
+        local textWidth = cardWidth - 32
+        local h1 = textHeight(it.desc, textWidth)
+        local h2 = textHeight(it.use, textWidth)
+        if not h1 or not h2 then return nil end
+        return 56 + h1 + h2 + 2
     end
 
     local function waitStable()
         local last, same = -1, 0
-        for _ = 1, 15 do
-            local h = contentHeight()
-            if h > 30 and h == last then
+        for _ = 1, 20 do
+            local h = math.ceil(content.AbsoluteSize.Y / scaleOf())
+            if h > 60 and h == last then
                 same = same + 1
-                if same >= 2 then return h end
+                if same >= 3 then return h end
             else
                 same = 0
             end
             last = h
             RS.Heartbeat:Wait()
         end
-        return math.max(contentHeight(), 90)
+        return math.max(math.ceil(content.AbsoluteSize.Y / scaleOf()), 110)
     end
 
-    local open, anim = false, 0
+    local open, anim, animating = false, 0, false
+
+    local function syncSize()
+        local actual = math.ceil(content.AbsoluteSize.Y / scaleOf())
+        if actual > 20 then
+            local cur = clip.AbsoluteSize.Y / scaleOf()
+            if actual > cur + 1 then
+                clip.Size = UDim2.new(1, 0, 0, actual)
+            end
+        end
+    end
+    content:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+        if open and not animating then syncSize() end
+    end)
+
     head.MouseButton1Click:Connect(function()
         open = not open
         anim = anim + 1
@@ -145,21 +180,19 @@ local function addCard(group, it)
         tween(card, 0.3, {BackgroundColor3 = open and Color3.fromRGB(46, 28, 62) or C.bg_card})
 
         if open then
-            local h = waitStable()
+            animating = true
+            local h = calcHeight() or waitStable()
             if my ~= anim then return end
-            clip.AutomaticSize = Enum.AutomaticSize.None
             tween(clip, 0.38, {Size = UDim2.new(1, 0, 0, h)}, Enum.EasingStyle.Quint)
             tween(content, 0.35, {GroupTransparency = 0})
             task.delay(0.42, function()
-                if my == anim and open then
-                    clip.Size = UDim2.new(1, 0, 0, 0)
-                    clip.AutomaticSize = Enum.AutomaticSize.Y
+                if my == anim then
+                    animating = false
+                    if open then syncSize() end
                 end
             end)
         else
-            local cur = math.ceil(clip.AbsoluteSize.Y / scaleOf())
-            clip.AutomaticSize = Enum.AutomaticSize.None
-            clip.Size = UDim2.new(1, 0, 0, cur)
+            animating = false
             tween(clip, 0.26, {Size = UDim2.new(1, 0, 0, 0)}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
             tween(content, 0.2, {GroupTransparency = 1})
         end
