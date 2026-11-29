@@ -2,6 +2,41 @@ local FH = getgenv().FH
 if not FH or not FH.p1 then return end
 local RS, PL, LP, RST = FH.RS, FH.PL, FH.LP, FH.RST
 
+local function clickButton(btn)
+    if firesignal then
+        pcall(firesignal, btn.MouseButton1Click)
+    elseif getconnections then
+        local ok, conns = pcall(getconnections, btn.MouseButton1Click)
+        if ok and conns then
+            for _, c in ipairs(conns) do
+                pcall(function()
+                    if c.Fire then c:Fire() elseif c.Function then c.Function() end
+                end)
+            end
+        end
+    end
+end
+
+local function fireInputBegan(signal, data)
+    if firesignal then
+        local ok = pcall(firesignal, signal, data)
+        if ok then return true end
+    end
+    if getconnections then
+        local ok, conns = pcall(getconnections, signal)
+        if ok and conns then
+            for _, c in ipairs(conns) do
+                pcall(function()
+                    if c.Fire then c:Fire(data)
+                    elseif c.Function then c.Function(data) end
+                end)
+            end
+            return true
+        end
+    end
+    return false
+end
+
 -- ========== Shared pipe-puzzle helpers (Tube) ==========
 local SIDES = {["Straight"]={0,2}, ["Corner"]={1,2}, ["Endpoint"]={2}, ["TPipe"]={1,2,3}}
 local OPU = {2,3,0,1}
@@ -141,21 +176,6 @@ local function neighborOrder(order, dir)
     return orderDeXY(nx, ny)
 end
 
-local function clickButton(btn)
-    if firesignal then
-        pcall(firesignal, btn.MouseButton1Click)
-    elseif getconnections then
-        local ok, conns = pcall(getconnections, btn.MouseButton1Click)
-        if ok and conns then
-            for _, c in ipairs(conns) do
-                pcall(function()
-                    if c.Fire then c:Fire() elseif c.Function then c.Function() end
-                end)
-            end
-        end
-    end
-end
-
 local function solveTubeLegit(celdas)
     local byOrder = {}
     for _, c in ipairs(celdas) do byOrder[c.LayoutOrder] = c end
@@ -247,17 +267,57 @@ local function activeNote(frame)
     return best
 end
 
+-- Humanized tracking: instead of feeding the note's exact angle straight to
+-- the game, we ease a virtual "hand" toward it with a short reaction delay
+-- and small re-rolled jitter, so the catcher drifts and self-corrects like a
+-- person instead of snapping instantly.
+local aim = {angle = math.pi/2, note = nil, seenAt = 0, jitter = 0, nextJitter = 0, lastT = 0}
+
+local function resetAim()
+    aim.angle = math.pi/2
+    aim.note = nil
+    aim.seenAt = 0
+    aim.jitter = 0
+    aim.nextJitter = 0
+    aim.lastT = 0
+end
+
+local function stepAim(frame)
+    local now = tick()
+    local dt = aim.lastT > 0 and math.min(now - aim.lastT, 0.1) or 1/60
+    aim.lastT = now
+
+    local note = activeNote(frame)
+    local target = aim.angle
+    if note then
+        target = note:GetAttribute("Angle") or aim.angle
+        if aim.note ~= note then
+            aim.note = note
+            aim.seenAt = now
+        end
+    else
+        aim.note = nil
+    end
+
+    if now >= aim.nextJitter then
+        aim.jitter = math.rad(math.random(-6, 6))
+        aim.nextJitter = now + math.random(10, 22) / 100
+    end
+
+    local reaction = aim.note and math.clamp((now - aim.seenAt) / 0.12, 0.25, 1) or 1
+    local speed = 9 * reaction
+
+    local desired = target + aim.jitter
+    local diff = (desired - aim.angle + math.pi) % (2 * math.pi) - math.pi
+    aim.angle = aim.angle + diff * math.clamp(speed * dt, 0, 1)
+    return aim.angle
+end
+
 local function patientFakeMouse()
     if not FH.autoCatcherLegit then return nil end
-    local gui, frame, catcher = patientRefs()
+    local gui, frame = patientRefs()
     if not gui then return nil end
-    local angle
-    local note = activeNote(frame)
-    if note then
-        angle = note:GetAttribute("Angle") or 0
-    else
-        angle = math.rad((catcher.Rotation or 90) - 90)
-    end
+    local angle = stepAim(frame)
     local center = frame.AbsolutePosition + frame.AbsoluteSize / 2
     return center + Vector2.new(math.cos(angle), math.sin(angle)) * 150
 end
@@ -296,6 +356,19 @@ local function completePatient(taskId)
     if TR and taskId then pcall(function() TR:FireServer("CompleteStep", taskId) end) end
 end
 
+-- Keeps the catcher "held" for the game's own drag logic, and self-heals if
+-- an unrelated tap elsewhere on the screen drops the hold.
+task.spawn(function()
+    while true do
+        task.wait(0.35)
+        if not FH.autoCatcherLegit then continue end
+        local _, _, catcher = patientRefs()
+        if catcher then
+            fireInputBegan(catcher.InputBegan, {UserInputType = Enum.UserInputType.MouseButton1})
+        end
+    end
+end)
+
 task.spawn(function()
     local TR = RST:WaitForChild("TaskRemote", 15)
     if not TR then return end
@@ -309,14 +382,15 @@ task.spawn(function()
                 if not (g and g.Enabled) then return end
             end
             FH.patientTaskId = taskId
+            resetAim()
             if FH.instaPatient and not FH.instaAllClasses then
                 task.wait(0.05)
                 completePatient(taskId)
             elseif FH.autoCatcherLegit and not FH.instaAllClasses then
-                task.wait(0.15)
+                task.wait(0.1)
                 local _, _, catcher = patientRefs()
                 if catcher then
-                    pcall(firesignal, catcher.InputBegan, {UserInputType = Enum.UserInputType.MouseButton1})
+                    fireInputBegan(catcher.InputBegan, {UserInputType = Enum.UserInputType.MouseButton1})
                 end
             end
         end)
