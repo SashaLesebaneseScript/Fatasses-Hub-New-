@@ -267,15 +267,18 @@ local function activeNote(frame)
     return best
 end
 
--- Humanized tracking: instead of feeding the note's exact angle straight to
--- the game, we ease a virtual "hand" toward it with a short reaction delay.
+-- Humanized tracking with a hard speed cap, so the catcher never "snaps".
 -- The TURN toward a new note always alternates left/right vs the previous
 -- turn (never twice the same way); the small jitter stays free/random.
+-- A fixed max angular speed means even a "long way around" turn (to force
+-- alternation) takes real time instead of jumping almost instantly.
+local MAX_TURN_SPEED = 7 -- radians/second, hard cap on how fast the catcher can rotate
+
 local aim = {
     angle = math.pi/2, note = nil, seenAt = 0,
-    jitter = 0, nextJitter = 0, lastT = 0,
-    turnSign = 0,       -- current turn direction being used to reach the active note
-    lastTurnSign = 0,   -- the turn direction used for the PREVIOUS note (must differ)
+    jitter = 0, jitterTarget = 0, nextJitter = 0, lastT = 0,
+    turnSign = 0,       -- forced direction currently steering toward the active note
+    lastTurnSign = 0,   -- direction used for the PREVIOUS note (must differ next time)
 }
 
 local function resetAim()
@@ -283,6 +286,7 @@ local function resetAim()
     aim.note = nil
     aim.seenAt = 0
     aim.jitter = 0
+    aim.jitterTarget = 0
     aim.nextJitter = 0
     aim.lastT = 0
     aim.turnSign = 0
@@ -308,14 +312,11 @@ local function stepAim(frame)
             aim.note = note
             aim.seenAt = now
 
-            -- Decide which way we will turn to reach this note.
             local naturalDiff = angleDiff(target, aim.angle)
             local naturalSign = naturalDiff >= 0 and 1 or -1
 
             local chosenSign = naturalSign
             if aim.lastTurnSign ~= 0 and naturalSign == aim.lastTurnSign then
-                -- Would repeat the same turn direction twice in a row: force
-                -- the opposite direction by going the long way around.
                 chosenSign = -naturalSign
             end
 
@@ -327,27 +328,37 @@ local function stepAim(frame)
         aim.turnSign = 0
     end
 
-    -- Free random jitter (micro-tremor), independent of the turn-direction rule
+    -- Free random jitter (micro-tremor), eased smoothly so it never spikes,
+    -- fully independent from the forced turn-direction rule.
     if now >= aim.nextJitter then
-        aim.jitter = math.rad(math.random(-6, 6))
+        aim.jitterTarget = math.rad(math.random(-6, 6))
         aim.nextJitter = now + math.random(10, 22) / 100
     end
-
-    local reaction = aim.note and math.clamp((now - aim.seenAt) / 0.12, 0.25, 1) or 1
-    local speed = 9 * reaction
+    aim.jitter = aim.jitter + (aim.jitterTarget - aim.jitter) * math.clamp(dt * 8, 0, 1)
 
     local desired = target + aim.jitter
-    local diff = angleDiff(desired, aim.angle)
+    local remaining = angleDiff(desired, aim.angle)
 
-    if aim.note and aim.turnSign ~= 0 then
-        local diffSign = diff >= 0 and 1 or -1
-        if diffSign ~= aim.turnSign and math.abs(diff) > 0.01 then
-            -- Keep walking the long way around so the forced turn direction holds
-            diff = diff - aim.turnSign * 2 * math.pi
+    if aim.note and aim.turnSign ~= 0 and math.abs(remaining) > 0.02 then
+        local sign = remaining >= 0 and 1 or -1
+        if sign ~= aim.turnSign then
+            -- Keep forcing the chosen side, even if that means the long way around.
+            remaining = remaining - aim.turnSign * 2 * math.pi
         end
     end
 
-    aim.angle = aim.angle + diff * math.clamp(speed * dt, 0, 1)
+    local reaction = aim.note and math.clamp((now - aim.seenAt) / 0.12, 0.25, 1) or 1
+    local maxStep = MAX_TURN_SPEED * reaction * dt
+
+    local step = math.clamp(remaining, -maxStep, maxStep)
+    aim.angle = aim.angle + step
+
+    if math.abs(remaining) - math.abs(step) < 0.05 then
+        -- Close enough to the target: release the forced direction so the
+        -- micro-tremor can wander both ways freely while parked on the note.
+        aim.turnSign = 0
+    end
+
     return aim.angle
 end
 
