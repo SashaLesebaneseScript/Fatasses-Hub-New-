@@ -267,14 +267,13 @@ local function activeNote(frame)
     return best
 end
 
--- Humanized tracking with a hard speed cap, so the catcher never "snaps".
--- STRICT RULE: the turn made to reach a new note must always alternate
--- left/right versus the turn made for the previous note. The side is
--- decided ONCE per note, purely from the note's real angle (never from the
--- jitter), so the alternation can never be broken. The jitter is only added
--- on top as a small cosmetic wobble and never changes which side is "the
--- turn" for alternation purposes.
-local MAX_TURN_SPEED = 7 -- radians/second, hard cap on how fast the catcher can rotate
+-- Humanized tracking with a strict, unconditional left/right alternation
+-- rule: the turn side used for a new note is ALWAYS the exact opposite of
+-- the side used for the previous note. This is a pure toggle, independent
+-- of any angle math, so it can never fail or repeat by accident. The
+-- jitter is only a small cosmetic wobble applied once the catcher has
+-- already reached the note, and never affects the alternation.
+local MAX_TURN_SPEED = 2.6 -- radians/second, hard cap on how fast the catcher can rotate
 
 local aim = {
     angle = math.pi/2,
@@ -282,9 +281,8 @@ local aim = {
     seenAt = 0,
     jitter = 0, jitterTarget = 0, nextJitter = 0,
     lastT = 0,
-    turnSign = 0,       -- the side (+1/-1) being used to reach the CURRENT note
-    lastTurnSign = 0,   -- the side used for the PREVIOUS note; next pick must differ
-    baseAngleAtPick = 0, -- catcher's angle at the moment the side was chosen
+    turnSign = 0,       -- the side (+1/-1) currently steering toward the active note
+    lastTurnSign = 0,   -- the side used for the PREVIOUS note; next pick is always -lastTurnSign
 }
 
 local function resetAim()
@@ -297,7 +295,6 @@ local function resetAim()
     aim.lastT = 0
     aim.turnSign = 0
     aim.lastTurnSign = 0
-    aim.baseAngleAtPick = 0
 end
 
 local function angleDiff(target, current)
@@ -318,15 +315,17 @@ local function stepAim(frame)
         if aim.note ~= note then
             aim.note = note
             aim.seenAt = now
-            aim.baseAngleAtPick = aim.angle
 
-            -- Decide the side using ONLY the clean note angle, never the jitter.
-            local naturalDiff = angleDiff(target, aim.angle)
-            local naturalSign = (naturalDiff >= 0) and 1 or -1
-
-            local chosenSign = naturalSign
-            if aim.lastTurnSign ~= 0 and naturalSign == aim.lastTurnSign then
-                chosenSign = -naturalSign -- force the opposite side, no exceptions
+            -- STRICT toggle: always the opposite of the last pick. No angle
+            -- math involved here, so this can never produce the same side
+            -- twice in a row, regardless of speed or timing.
+            local chosenSign
+            if aim.lastTurnSign == 1 then
+                chosenSign = -1
+            elseif aim.lastTurnSign == -1 then
+                chosenSign = 1
+            else
+                chosenSign = (math.random(0, 1) == 0) and 1 or -1
             end
 
             aim.turnSign = chosenSign
@@ -337,7 +336,7 @@ local function stepAim(frame)
         aim.turnSign = 0
     end
 
-    -- Free random jitter (cosmetic only, never influences the turn side rule)
+    -- Free random jitter (cosmetic only, applied only once parked on a note)
     if now >= aim.nextJitter then
         aim.jitterTarget = math.rad(math.random(-6, 6))
         aim.nextJitter = now + math.random(10, 22) / 100
@@ -348,11 +347,12 @@ local function stepAim(frame)
     local maxStep = MAX_TURN_SPEED * reaction * dt
 
     if aim.note and aim.turnSign ~= 0 then
-        -- Pure directional travel toward the target, on the FORCED side only.
+        -- Pure directional travel toward the target, forced onto turnSign.
         local pureDiff = angleDiff(target, aim.angle)
-        if (pureDiff >= 0 and aim.turnSign < 0) or (pureDiff < 0 and aim.turnSign > 0) then
-            -- The short way now points the wrong side: take the long way to
-            -- keep moving on the forced side.
+        local sign = (pureDiff >= 0) and 1 or -1
+        if sign ~= aim.turnSign then
+            -- The short way points the wrong side: take the long way around
+            -- so the forced side is respected no matter what.
             pureDiff = pureDiff - aim.turnSign * 2 * math.pi
         end
 
@@ -360,8 +360,8 @@ local function stepAim(frame)
         aim.angle = aim.angle + step
 
         if math.abs(pureDiff) - math.abs(step) < 0.03 then
-            -- Reached the note on the forced side: release it so the
-            -- cosmetic jitter can wobble both ways while parked.
+            -- Reached the note: release the forced side so the cosmetic
+            -- jitter can wobble freely while parked.
             aim.turnSign = 0
         end
     else
