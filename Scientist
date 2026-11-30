@@ -2,6 +2,28 @@ local FH = getgenv().FH
 if not FH or not FH.p1 then return end
 local RS, PL, LP, RST = FH.RS, FH.PL, FH.LP, FH.RST
 
+-- ========== Human behavior helpers ==========
+local rng = Random.new()
+local profile = {mood = 1}
+
+local function randRange(a, b)
+    return a + (b - a) * rng:NextNumber()
+end
+
+local function gauss()
+    local u1 = math.max(rng:NextNumber(), 1e-6)
+    local u2 = rng:NextNumber()
+    return math.sqrt(-2 * math.log(u1)) * math.cos(2 * math.pi * u2)
+end
+
+local function logNormal(median, sigma, lo, hi)
+    return math.clamp(median * math.exp(gauss() * sigma), lo, hi)
+end
+
+local function drift(step)
+    profile.mood = math.clamp(profile.mood + gauss() * (step or 0.03), 0.85, 1.25)
+end
+
 local function clickButton(btn)
     if firesignal then
         pcall(firesignal, btn.MouseButton1Click)
@@ -37,10 +59,11 @@ local function fireInputBegan(signal, data)
     return false
 end
 
--- ========== Shared pipe-puzzle helpers (Tube) ==========
+-- ========== Tube helpers ==========
 local SIDES = {["Straight"]={0,2}, ["Corner"]={1,2}, ["Endpoint"]={2}, ["TPipe"]={1,2,3}}
 local OPU = {2,3,0,1}
 local DIRV = {[0]={0,-1}, [1]={1,0}, [2]={0,1}, [3]={-1,0}}
+local NB = {{0,-1,0,2}, {1,0,1,3}, {0,1,2,0}, {-1,0,3,1}}
 
 local function rotCelda(c)
     local i = c:FindFirstChildOfClass("ImageButton")
@@ -157,85 +180,220 @@ local function encontrar(celdas)
     return nil
 end
 
-local function sidesForRotationDelta(cell, extraDelta)
-    local p = cell:FindFirstChild("PipeType")
-    if not p then return {} end
-    local bs = SIDES[p.Value]
-    if not bs then return {} end
-    local total = (rotCelda(cell) + extraDelta) % 4
-    local out = {}
-    for _, b in ipairs(bs) do out[(b + total) % 4] = true end
-    return out
+-- Mirrors the game's own win/lose check (BFS from the first cell).
+-- A broken pipe reached by the connected group = instant failure.
+local function buildModel(celdas)
+    local model = {}
+    for _, c in ipairs(celdas) do
+        local p = c:FindFirstChild("PipeType")
+        local base = p and SIDES[p.Value]
+        if base then
+            model[c.LayoutOrder] = {cell = c, base = base, rot = rotCelda(c), broken = esRota(c)}
+        end
+    end
+    return model
 end
 
-local function neighborOrder(order, dir)
-    local x, y = xyDeOrder(order)
-    local dx, dy = DIRV[dir][1], DIRV[dir][2]
-    local nx, ny = x + dx, y + dy
-    if nx < 0 or nx >= 5 or ny < 0 or ny >= 5 then return nil end
-    return orderDeXY(nx, ny)
+local function openSet(m, rot)
+    local set = {}
+    for _, b in ipairs(m.base) do set[(b + rot) % 4] = true end
+    return set
 end
 
-local function solveTubeLegit(celdas)
-    local byOrder = {}
-    for _, c in ipairs(celdas) do byOrder[c.LayoutOrder] = c end
+local function simulate(model, rots)
+    local visited, queue, qi = {[1] = true}, {1}, 1
+    local broken = 0
+    while qi <= #queue do
+        local o = queue[qi]
+        qi = qi + 1
+        local m = model[o]
+        if m then
+            if m.broken then
+                broken = broken + 1
+            else
+                local mine = openSet(m, rots[o] or m.rot)
+                local x, y = xyDeOrder(o)
+                for _, d in ipairs(NB) do
+                    local nx, ny = x + d[1], y + d[2]
+                    if nx >= 0 and nx < 5 and ny >= 0 and ny < 5 and mine[d[3]] then
+                        local no = orderDeXY(nx, ny)
+                        local nm = model[no]
+                        if nm and not visited[no] and openSet(nm, rots[no] or nm.rot)[d[4]] then
+                            visited[no] = true
+                            table.insert(queue, no)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return broken, visited[25] == true, queue
+end
 
+local MISCLICK_CHANCE = 0.06 -- chance a pipe gets over-rotated by one and then fixed (0 = never)
+
+local function gridOpen(gc)
+    local gui = LP.PlayerGui:FindFirstChild("TaskGuiMap2")
+    return gui and gui.Enabled and gc.Parent and gc.Visible
+end
+
+local function clickDelay(prev, o)
+    if prev == o then
+        return logNormal(0.2, 0.3, 0.1, 0.55) * profile.mood
+    end
+    local dist = 2
+    if prev then
+        local x1, y1 = xyDeOrder(prev)
+        local x2, y2 = xyDeOrder(o)
+        dist = math.sqrt((x1 - x2) ^ 2 + (y1 - y2) ^ 2)
+    end
+    local base = 0.16 + 0.1 * math.log(1 + dist, 2)
+    local t = logNormal(base, 0.32, 0.12, 1.1) * profile.mood
+    if rng:NextNumber() < 0.09 then
+        t = t + randRange(0.4, 1.2)
+    end
+    return t
+end
+
+local function runTubeLegit(celdas, gc)
+    local model = buildModel(celdas)
     local cam = encontrar(celdas)
     if not cam then return end
 
-    local finalSides = {}
-    for order, delta in pairs(cam) do
-        local cell = byOrder[order]
-        if cell then finalSides[order] = sidesForRotationDelta(cell, delta) end
-    end
-
-    local clicks = {}
-    for o = 1, 25 do
-        local delta = cam[o]
-        if delta and delta > 0 and o ~= 1 and o ~= 25 then
-            table.insert(clicks, {order = o, delta = delta})
+    local target, pathSet = {}, {}
+    for o, m in pairs(model) do target[o] = m.rot end
+    for o, delta in pairs(cam) do
+        if model[o] then
+            target[o] = (model[o].rot + delta) % 4
+            pathSet[o] = true
         end
     end
 
-    for _, c in ipairs(celdas) do
-        if esRota(c) then
-            local order = c.LayoutOrder
-            local badSides = {}
-            for dir = 0, 3 do
-                local nOrder = neighborOrder(order, dir)
-                if nOrder and finalSides[nOrder] then
-                    local back = OPU[dir + 1]
-                    if finalSides[nOrder][back] then badSides[dir] = true end
-                end
-            end
-            if next(badSides) then
-                local bestDelta, bestBad = 0, math.huge
-                for delta = 0, 3 do
-                    local sidesSet = sidesForRotationDelta(c, delta)
-                    local bad = 0
-                    for dir in pairs(badSides) do
-                        if sidesSet[dir] then bad = bad + 1 end
+    -- Rotate broken pipes / extra pipes (never the path) until the final
+    -- connected group no longer touches any broken pipe.
+    for _ = 1, 30 do
+        local broken = simulate(model, target)
+        if broken == 0 then break end
+        local bestO, bestR, bestB, bestCost = nil, nil, broken, 99
+        for o, m in pairs(model) do
+            if not pathSet[o] and o ~= 1 and o ~= 25 then
+                local old = target[o]
+                for r = 0, 3 do
+                    if r ~= old then
+                        target[o] = r
+                        local b2 = simulate(model, target)
+                        local cost = (r - m.rot) % 4
+                        if b2 < bestB or (b2 == bestB and bestO ~= nil and cost < bestCost) then
+                            bestO, bestR, bestB, bestCost = o, r, b2, cost
+                        end
                     end
-                    if bad < bestBad then bestBad = bad; bestDelta = delta end
-                    if bestBad == 0 then break end
                 end
-                if bestDelta > 0 then
-                    table.insert(clicks, {order = order, delta = bestDelta})
-                end
+                target[o] = old
+            end
+        end
+        if not bestO then break end
+        target[bestO] = bestR
+    end
+
+    local _, _, queue = simulate(model, target)
+    local rank = {}
+    for i, o in ipairs(queue) do rank[o] = i end
+
+    local pending, total, mistaken = {}, 0, {}
+    for o, m in pairs(model) do
+        if o ~= 1 and o ~= 25 then
+            local d = (target[o] - m.rot) % 4
+            if d > 0 then
+                pending[o] = d
+                total = total + d
             end
         end
     end
+    if total == 0 then return end
 
-    for _, item in ipairs(clicks) do
-        local cell = byOrder[item.order]
-        local btn = cell and cell:FindFirstChildOfClass("ImageButton")
-        if btn then
-            for _ = 1, item.delta do
-                if not FH.autoTubeLegit then return end
-                clickButton(btn)
-                task.wait(math.random(12, 24) / 100)
+    local state = {}
+    for o, m in pairs(model) do state[o] = m.rot end
+
+    local function nextBroken(o)
+        local old = state[o]
+        state[o] = (old + 1) % 4
+        local b = simulate(model, state)
+        state[o] = old
+        return b
+    end
+
+    local function cycleSafe(o)
+        local old = state[o]
+        for r = 0, 3 do
+            state[o] = r
+            if simulate(model, state) > 0 then
+                state[o] = old
+                return false
             end
-            task.wait(math.random(6, 16) / 100)
+        end
+        state[o] = old
+        return true
+    end
+
+    local function pickNext(prev)
+        if prev and pending[prev] and rng:NextNumber() < 0.85 and nextBroken(prev) == 0 then
+            return prev
+        end
+        local cand = {}
+        for o in pairs(pending) do table.insert(cand, o) end
+        if #cand == 0 then return nil end
+        table.sort(cand, function(a, b)
+            return (rank[a] or (100 + a)) < (rank[b] or (100 + b))
+        end)
+        local safe = {}
+        local bestO, bestB = nil, math.huge
+        for _, o in ipairs(cand) do
+            local b = nextBroken(o)
+            if b == 0 then table.insert(safe, o) end
+            if b < bestB then bestB, bestO = b, o end
+        end
+        if #safe == 0 then return bestO end
+        local idx = 1
+        if #safe > 1 then
+            local roll = rng:NextNumber()
+            if roll < 0.12 then
+                idx = rng:NextInteger(1, #safe)
+            elseif roll < 0.35 then
+                idx = 2
+            end
+        end
+        return safe[idx]
+    end
+
+    drift(0.05)
+    task.wait(logNormal(1.1, 0.3, 0.6, 2.4) + 0.03 * total)
+
+    local prev
+    local guard = 0
+    while next(pending) and guard < 160 do
+        guard = guard + 1
+        if not FH.autoTubeLegit or FH.instaAllClasses or not gridOpen(gc) then return end
+        local o = pickNext(prev)
+        if not o then break end
+        local m = model[o]
+        local btn = m.cell:FindFirstChildOfClass("ImageButton")
+        if not btn or not btn.Parent then
+            pending[o] = nil
+        else
+            if pending[o] == 1 and not mistaken[o] and rng:NextNumber() < MISCLICK_CHANCE and cycleSafe(o) then
+                pending[o] = pending[o] + 4
+                mistaken[o] = true
+            end
+            task.wait(clickDelay(prev, o))
+            if mistaken[o] and pending[o] == 3 then
+                task.wait(randRange(0.35, 0.8))
+            end
+            if not (FH.autoTubeLegit and gridOpen(gc)) then return end
+            clickButton(btn)
+            state[o] = (state[o] + 1) % 4
+            pending[o] = pending[o] - 1
+            if pending[o] <= 0 then pending[o] = nil end
+            prev = o
         end
     end
 end
@@ -267,121 +425,149 @@ local function activeNote(frame)
     return best
 end
 
--- Humanized tracking with a strict, unconditional left/right alternation
--- rule: the turn side used for a new note is ALWAYS the exact opposite of
--- the side used for the previous note. This is a pure toggle, independent
--- of any angle math, so it can never fail or repeat by accident. The
--- jitter is only a small cosmetic wobble applied once the catcher has
--- already reached the note, and never affects the alternation.
-local MAX_TURN_SPEED = 2.6 -- radians/second, hard cap on how fast the catcher can rotate
+-- The game's catcher angle is measured from the bottom and CANNOT cross the
+-- top seam (+-180 deg), where it also turns red. So the virtual hand moves
+-- in that unwrapped angle space (never wrapping), is capped well before the
+-- red zone, and every timing is kept inside the time the note needs to
+-- reach the catch zone.
+local TOL = 0.35   -- the game's catch tolerance (radians)
+local LIM = 2.92   -- hard cap, below the red zone (~2.95)
+local PEAK = 13    -- max peak speed of the hand (the game's own cap is ~15.7)
 
-local aim = {
-    angle = math.pi/2,
-    note = nil,
-    seenAt = 0,
-    jitter = 0, jitterTarget = 0, nextJitter = 0,
-    lastT = 0,
-    turnSign = 0,       -- the side (+1/-1) currently steering toward the active note
-    lastTurnSign = 0,   -- the side used for the PREVIOUS note; next pick is always -lastTurnSign
-}
+local hand = {note = nil, plan = nil, holdSince = nil}
 
 local function resetAim()
-    aim.angle = math.pi/2
-    aim.note = nil
-    aim.seenAt = 0
-    aim.jitter = 0
-    aim.jitterTarget = 0
-    aim.nextJitter = 0
-    aim.lastT = 0
-    aim.turnSign = 0
-    aim.lastTurnSign = 0
+    hand.note = nil
+    hand.plan = nil
+    hand.holdSince = nil
 end
 
-local function angleDiff(target, current)
-    return (target - current + math.pi) % (2 * math.pi) - math.pi
+local function wrapPi(a)
+    return (a + math.pi) % (2 * math.pi) - math.pi
 end
 
-local function stepAim(frame)
+local function minJerk(u)
+    u = math.clamp(u, 0, 1)
+    return u * u * u * (10 - 15 * u + 6 * u * u)
+end
+
+local function actualTheta(catcher)
+    local p = catcher.Position
+    return wrapPi(math.atan2(p.Y.Scale - 0.5, p.X.Scale - 0.5) - math.pi / 2)
+end
+
+local function currentRate(frame)
+    local counter = frame:FindFirstChild("Counter")
+    local n = counter and tonumber(tostring(counter.Text):match("^(%d+)")) or 0
+    return n * 0.04 + 0.9
+end
+
+local function newPlan(frame, catcher, note)
     local now = tick()
-    local dt = aim.lastT > 0 and math.min(now - aim.lastT, 0.1) or 1/60
-    aim.lastT = now
+    local prog = note:GetAttribute("Progress") or 0
+    local rate = currentRate(frame)
+    local tCatch = math.max(0.15, (0.92 - prog) / rate)
+    local from = actualTheta(catcher)
+    local noteRel = wrapPi((note:GetAttribute("Angle") or 0) - math.pi / 2)
+    local to = math.clamp(noteRel, -LIM, LIM)
+    local dist = math.abs(to - from)
 
+    drift(0.04)
+
+    local minDur = math.max(0.05, dist / (PEAK / 1.875))
+    local reaction = logNormal(0.17, 0.35, 0.06, 0.45) * profile.mood
+    if rng:NextNumber() < 0.07 then reaction = reaction * 1.7 end
+    local arrive = tCatch * randRange(0.40, 0.80)
+    local dur = math.max(minDur, (arrive - reaction) * logNormal(1, 0.1, 0.85, 1.2))
+
+    local budget = tCatch * 0.88
+    if reaction + dur > budget then
+        reaction = math.max(0, budget - dur)
+        if dur > budget then
+            dur = math.max(minDur, budget)
+            reaction = 0
+        end
+    end
+
+    local mid, corr = to, 0
+    local slack = budget - (reaction + dur)
+    if dist > 1.1 and slack > 0.22 and rng:NextNumber() < 0.45 then
+        local sign = (to >= from) and 1 or -1
+        local ov = math.min(dist * randRange(0.03, 0.07), 0.10)
+        mid = math.clamp(to + sign * ov, -LIM, LIM)
+        corr = math.min(randRange(0.09, 0.16), slack - 0.06)
+        if corr < 0.05 then
+            corr = 0
+            mid = to
+        end
+    end
+
+    return {
+        start = now, reaction = reaction, dur = dur, corr = corr,
+        from = from, mid = mid, final = to,
+        finalErr = math.abs(noteRel - to),
+        f1 = randRange(0.7, 1.6), f2 = randRange(8, 11),
+        p1 = randRange(0, 6.28), p2 = randRange(0, 6.28),
+    }
+end
+
+local function planTheta(plan, now)
+    local t = now - plan.start
+    if t < plan.reaction then return plan.from, "react" end
+    t = t - plan.reaction
+    if t < plan.dur then
+        return plan.from + (plan.mid - plan.from) * minJerk(t / plan.dur), "move"
+    end
+    t = t - plan.dur
+    if plan.corr > 0 and t < plan.corr then
+        return plan.mid + (plan.final - plan.mid) * minJerk(t / plan.corr), "move"
+    end
+    return plan.final, "hold"
+end
+
+local function tremorOffset(plan, now, phase, holdSince)
+    local amp = 0.006
+    if phase == "hold" then
+        local holdAmp = math.clamp(TOL - plan.finalErr - 0.12, 0, 0.06)
+        local blend = holdSince and math.clamp((now - holdSince) / 0.3, 0, 1) or 0
+        amp = amp + (holdAmp - amp) * blend
+    end
+    local t = now - plan.start
+    local slow = math.sin(t * plan.f1 * 2 * math.pi + plan.p1)
+    local fast = 0.12 * math.sin(t * plan.f2 * 2 * math.pi + plan.p2)
+    return amp * (slow + fast)
+end
+
+local function stepAim(frame, catcher)
     local note = activeNote(frame)
-    local target = aim.angle
-
-    if note then
-        target = note:GetAttribute("Angle") or aim.angle
-
-        if aim.note ~= note then
-            aim.note = note
-            aim.seenAt = now
-
-            -- STRICT toggle: always the opposite of the last pick. No angle
-            -- math involved here, so this can never produce the same side
-            -- twice in a row, regardless of speed or timing.
-            local chosenSign
-            if aim.lastTurnSign == 1 then
-                chosenSign = -1
-            elseif aim.lastTurnSign == -1 then
-                chosenSign = 1
-            else
-                chosenSign = (math.random(0, 1) == 0) and 1 or -1
-            end
-
-            aim.turnSign = chosenSign
-            aim.lastTurnSign = chosenSign
-        end
-    else
-        aim.note = nil
-        aim.turnSign = 0
+    local now = tick()
+    local actual = actualTheta(catcher)
+    if not note then
+        hand.note, hand.plan, hand.holdSince = nil, nil, nil
+        return actual
     end
-
-    -- Free random jitter (cosmetic only, applied only once parked on a note)
-    if now >= aim.nextJitter then
-        aim.jitterTarget = math.rad(math.random(-6, 6))
-        aim.nextJitter = now + math.random(10, 22) / 100
+    if hand.note ~= note or not hand.plan then
+        hand.note = note
+        hand.plan = newPlan(frame, catcher, note)
+        hand.holdSince = nil
     end
-    aim.jitter = aim.jitter + (aim.jitterTarget - aim.jitter) * math.clamp(dt * 8, 0, 1)
-
-    local reaction = aim.note and math.clamp((now - aim.seenAt) / 0.12, 0.25, 1) or 1
-    local maxStep = MAX_TURN_SPEED * reaction * dt
-
-    if aim.note and aim.turnSign ~= 0 then
-        -- Pure directional travel toward the target, forced onto turnSign.
-        local pureDiff = angleDiff(target, aim.angle)
-        local sign = (pureDiff >= 0) and 1 or -1
-        if sign ~= aim.turnSign then
-            -- The short way points the wrong side: take the long way around
-            -- so the forced side is respected no matter what.
-            pureDiff = pureDiff - aim.turnSign * 2 * math.pi
-        end
-
-        local step = math.clamp(pureDiff, -maxStep, maxStep)
-        aim.angle = aim.angle + step
-
-        if math.abs(pureDiff) - math.abs(step) < 0.03 then
-            -- Reached the note: release the forced side so the cosmetic
-            -- jitter can wobble freely while parked.
-            aim.turnSign = 0
-        end
-    else
-        -- Idle / parked on the current note: just apply the jitter smoothly.
-        local desired = target + aim.jitter
-        local diff = angleDiff(desired, aim.angle)
-        local step = math.clamp(diff, -maxStep, maxStep)
-        aim.angle = aim.angle + step
-    end
-
-    return aim.angle
+    local plan = hand.plan
+    local th, phase = planTheta(plan, now)
+    if phase == "hold" and not hand.holdSince then hand.holdSince = now end
+    local out = th + tremorOffset(plan, now, phase, hand.holdSince)
+    out = math.clamp(out, -LIM, LIM)
+    out = math.clamp(out, actual - 1.2, actual + 1.2)
+    return out
 end
 
 local function patientFakeMouse()
     if not FH.autoCatcherLegit then return nil end
-    local gui, frame = patientRefs()
+    local gui, frame, catcher = patientRefs()
     if not gui then return nil end
-    local angle = stepAim(frame)
+    local th = stepAim(frame, catcher)
+    local a = th + math.pi / 2
     local center = frame.AbsolutePosition + frame.AbsoluteSize / 2
-    return center + Vector2.new(math.cos(angle), math.sin(angle)) * 150
+    return center + Vector2.new(math.cos(a), math.sin(a)) * 150
 end
 
 local function installInputHook()
@@ -418,16 +604,24 @@ local function completePatient(taskId)
     if TR and taskId then pcall(function() TR:FireServer("CompleteStep", taskId) end) end
 end
 
--- Keeps the catcher "held" for the game's own drag logic, and self-heals if
--- an unrelated tap elsewhere on the screen drops the hold.
+local function reassertHold()
+    local _, _, catcher = patientRefs()
+    if catcher then
+        fireInputBegan(catcher.InputBegan, {UserInputType = Enum.UserInputType.MouseButton1})
+    end
+end
+
 task.spawn(function()
     while true do
-        task.wait(0.35)
-        if not FH.autoCatcherLegit then continue end
-        local _, _, catcher = patientRefs()
-        if catcher then
-            fireInputBegan(catcher.InputBegan, {UserInputType = Enum.UserInputType.MouseButton1})
-        end
+        task.wait(randRange(0.25, 0.6))
+        if FH.autoCatcherLegit then reassertHold() end
+    end
+end)
+
+FH.UI.InputEnded:Connect(function(i)
+    if not FH.autoCatcherLegit then return end
+    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+        task.defer(reassertHold)
     end
 end)
 
@@ -449,11 +643,8 @@ task.spawn(function()
                 task.wait(0.05)
                 completePatient(taskId)
             elseif FH.autoCatcherLegit and not FH.instaAllClasses then
-                task.wait(0.1)
-                local _, _, catcher = patientRefs()
-                if catcher then
-                    fireInputBegan(catcher.InputBegan, {UserInputType = Enum.UserInputType.MouseButton1})
-                end
+                task.wait(randRange(0.08, 0.2))
+                reassertHold()
             end
         end)
     end)
@@ -482,8 +673,11 @@ FH.startGen = function()
         FH.resolv = true
         FH.ultGrid = gc
         task.spawn(function()
-            task.wait(math.random(25, 45) / 100)
-            if FH.autoTubeLegit then pcall(solveTubeLegit, celdas) end
+            task.wait(randRange(0.2, 0.45))
+            if FH.autoTubeLegit then
+                local ok, err = pcall(runTubeLegit, celdas, gc)
+                if not ok and getgenv().FH_DEBUG then warn("[FH Tube]", err) end
+            end
             FH.resolv = false
         end)
     end)
@@ -537,6 +731,8 @@ FH.consoleInsta = false
 FH.consoleLegit = false
 FH.consoleTaskId = nil
 
+local MISTAKE_CHANCE = 0 -- chance per click of hitting a wrong node on purpose (0 = never, e.g. 0.03 = 3%)
+
 local consoleSeq, consoleRecording, consolePlaying = {}, false, false
 local consoleSession = 0
 
@@ -552,19 +748,50 @@ local function completeConsole(taskId)
     if TR and taskId then pcall(function() TR:FireServer("CompleteStep", taskId) end) end
 end
 
+local function gridDist(a, b)
+    local ax, ay = (a - 1) % 4, math.floor((a - 1) / 4)
+    local bx, by = (b - 1) % 4, math.floor((b - 1) / 4)
+    return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2)
+end
+
 local function playback(list)
     if consolePlaying then return end
     consolePlaying = true
     local my = consoleSession
     task.spawn(function()
-        task.wait(0.35)
-        for _, n in ipairs(list) do
-            if my ~= consoleSession or not FH.consoleLegit or FH.consoleInsta or FH.instaAllClasses then break end
+        local function stillOn()
+            return my == consoleSession and FH.consoleLegit and not FH.consoleInsta and not FH.instaAllClasses
+        end
+
+        drift(0.05)
+        task.wait(logNormal(0.6, 0.35, 0.3, 1.6) + 0.06 * #list)
+
+        local prev, ar = nil, 0
+        for k, entry in ipairs(list) do
+            if not stillOn() then break end
+            if k > 1 then
+                local d = prev and gridDist(prev, entry.node) or 2
+                local base = 0.17 + 0.09 * math.log(1 + d, 2)
+                ar = 0.5 * ar + gauss() * 0.06
+                local flash = math.max(0, entry.t - list[k - 1].t)
+                local t = (base + flash * randRange(0.15, 0.35) + ar) * profile.mood
+                t = t + logNormal(0.08, 0.6, 0, 0.45)
+                if rng:NextNumber() < 0.08 then t = t + randRange(0.35, 0.9) end
+                if prev == entry.node then t = t * 0.8 end
+                task.wait(math.max(0.14, t))
+                if not stillOn() then break end
+            end
+
+            local nodeId = entry.node
+            if MISTAKE_CHANCE > 0 and rng:NextNumber() < MISTAKE_CHANCE then
+                nodeId = ((nodeId - 1 + rng:NextInteger(1, 15)) % 16) + 1
+            end
+
             local _, term = getConsole()
             local grid = term and term:FindFirstChild("GridArea")
-            local node = grid and grid:FindFirstChild("Node_" .. n)
+            local node = grid and grid:FindFirstChild("Node_" .. nodeId)
             if node then clickButton(node) end
-            task.wait(math.random(22, 38) / 100)
+            prev = nodeId
         end
         if my == consoleSession then consolePlaying = false end
     end)
@@ -607,7 +834,7 @@ hookConsole = function()
                 node:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
                     if consoleRecording and FH.consoleLegit then
                         local _, _, v = node.BackgroundColor3:ToHSV()
-                        if v > 0.5 then table.insert(consoleSeq, i) end
+                        if v > 0.5 then table.insert(consoleSeq, {node = i, t = tick()}) end
                     end
                 end)
             end
