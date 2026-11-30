@@ -268,17 +268,23 @@ local function activeNote(frame)
 end
 
 -- Humanized tracking with a hard speed cap, so the catcher never "snaps".
--- The TURN toward a new note always alternates left/right vs the previous
--- turn (never twice the same way); the small jitter stays free/random.
--- A fixed max angular speed means even a "long way around" turn (to force
--- alternation) takes real time instead of jumping almost instantly.
+-- STRICT RULE: the turn made to reach a new note must always alternate
+-- left/right versus the turn made for the previous note. The side is
+-- decided ONCE per note, purely from the note's real angle (never from the
+-- jitter), so the alternation can never be broken. The jitter is only added
+-- on top as a small cosmetic wobble and never changes which side is "the
+-- turn" for alternation purposes.
 local MAX_TURN_SPEED = 7 -- radians/second, hard cap on how fast the catcher can rotate
 
 local aim = {
-    angle = math.pi/2, note = nil, seenAt = 0,
-    jitter = 0, jitterTarget = 0, nextJitter = 0, lastT = 0,
-    turnSign = 0,       -- forced direction currently steering toward the active note
-    lastTurnSign = 0,   -- direction used for the PREVIOUS note (must differ next time)
+    angle = math.pi/2,
+    note = nil,
+    seenAt = 0,
+    jitter = 0, jitterTarget = 0, nextJitter = 0,
+    lastT = 0,
+    turnSign = 0,       -- the side (+1/-1) being used to reach the CURRENT note
+    lastTurnSign = 0,   -- the side used for the PREVIOUS note; next pick must differ
+    baseAngleAtPick = 0, -- catcher's angle at the moment the side was chosen
 }
 
 local function resetAim()
@@ -291,6 +297,7 @@ local function resetAim()
     aim.lastT = 0
     aim.turnSign = 0
     aim.lastTurnSign = 0
+    aim.baseAngleAtPick = 0
 end
 
 local function angleDiff(target, current)
@@ -311,13 +318,15 @@ local function stepAim(frame)
         if aim.note ~= note then
             aim.note = note
             aim.seenAt = now
+            aim.baseAngleAtPick = aim.angle
 
+            -- Decide the side using ONLY the clean note angle, never the jitter.
             local naturalDiff = angleDiff(target, aim.angle)
-            local naturalSign = naturalDiff >= 0 and 1 or -1
+            local naturalSign = (naturalDiff >= 0) and 1 or -1
 
             local chosenSign = naturalSign
             if aim.lastTurnSign ~= 0 and naturalSign == aim.lastTurnSign then
-                chosenSign = -naturalSign
+                chosenSign = -naturalSign -- force the opposite side, no exceptions
             end
 
             aim.turnSign = chosenSign
@@ -328,35 +337,39 @@ local function stepAim(frame)
         aim.turnSign = 0
     end
 
-    -- Free random jitter (micro-tremor), eased smoothly so it never spikes,
-    -- fully independent from the forced turn-direction rule.
+    -- Free random jitter (cosmetic only, never influences the turn side rule)
     if now >= aim.nextJitter then
         aim.jitterTarget = math.rad(math.random(-6, 6))
         aim.nextJitter = now + math.random(10, 22) / 100
     end
     aim.jitter = aim.jitter + (aim.jitterTarget - aim.jitter) * math.clamp(dt * 8, 0, 1)
 
-    local desired = target + aim.jitter
-    local remaining = angleDiff(desired, aim.angle)
-
-    if aim.note and aim.turnSign ~= 0 and math.abs(remaining) > 0.02 then
-        local sign = remaining >= 0 and 1 or -1
-        if sign ~= aim.turnSign then
-            -- Keep forcing the chosen side, even if that means the long way around.
-            remaining = remaining - aim.turnSign * 2 * math.pi
-        end
-    end
-
     local reaction = aim.note and math.clamp((now - aim.seenAt) / 0.12, 0.25, 1) or 1
     local maxStep = MAX_TURN_SPEED * reaction * dt
 
-    local step = math.clamp(remaining, -maxStep, maxStep)
-    aim.angle = aim.angle + step
+    if aim.note and aim.turnSign ~= 0 then
+        -- Pure directional travel toward the target, on the FORCED side only.
+        local pureDiff = angleDiff(target, aim.angle)
+        if (pureDiff >= 0 and aim.turnSign < 0) or (pureDiff < 0 and aim.turnSign > 0) then
+            -- The short way now points the wrong side: take the long way to
+            -- keep moving on the forced side.
+            pureDiff = pureDiff - aim.turnSign * 2 * math.pi
+        end
 
-    if math.abs(remaining) - math.abs(step) < 0.05 then
-        -- Close enough to the target: release the forced direction so the
-        -- micro-tremor can wander both ways freely while parked on the note.
-        aim.turnSign = 0
+        local step = math.clamp(pureDiff, -maxStep, maxStep)
+        aim.angle = aim.angle + step
+
+        if math.abs(pureDiff) - math.abs(step) < 0.03 then
+            -- Reached the note on the forced side: release it so the
+            -- cosmetic jitter can wobble both ways while parked.
+            aim.turnSign = 0
+        end
+    else
+        -- Idle / parked on the current note: just apply the jitter smoothly.
+        local desired = target + aim.jitter
+        local diff = angleDiff(desired, aim.angle)
+        local step = math.clamp(diff, -maxStep, maxStep)
+        aim.angle = aim.angle + step
     end
 
     return aim.angle
