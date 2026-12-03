@@ -16,14 +16,22 @@ FH.on.autoHealSelf = false
 FH.on.jackpot = false
 FH.healCooldownReady = true
 FH.healCooldownLeft = 0
-FH.healCredit = FH.healCredit or {}
 FH.healTarget = nil
 
 local SELECT_RANGE = 22  -- matches the real script's "too far" check when picking a target
 local SUSTAIN_RANGE = 20 -- matches the real script's "interrupted" check while already healing
 local HEAL_WATCHDOG_SECS = 25
+local COOLDOWN_SECS = 30 -- the ability's own cooldown length, used as a local fallback
 
 local HealEv = nil
+local cooldownLockedUntil = 0 -- tick() timestamp; set the instant we call GiveSpeedBoost, for ANY reason
+
+local function markCooldownStarted()
+    cooldownLockedUntil = tick() + COOLDOWN_SECS
+    FH.healCooldownReady = false
+    dbg("GiveSpeedBoost fired -> cooldown started locally for", COOLDOWN_SECS, "s")
+end
+
 task.spawn(function()
     while not HealEv do
         local folder = RST:FindFirstChild("HealingAbility") or RST:WaitForChild("HealingAbility", 10)
@@ -35,6 +43,9 @@ task.spawn(function()
                 if action == "CooldownUpdate" then
                     FH.healCooldownReady = (a == true)
                     FH.healCooldownLeft = tonumber(b) or 0
+                    if a == true then
+                        cooldownLockedUntil = 0
+                    end
                     dbg("CooldownUpdate -> ready:", FH.healCooldownReady, "left:", FH.healCooldownLeft)
                 end
             end)
@@ -54,10 +65,6 @@ local function isExperimentPlayer(p)
     return false
 end
 
-local function creditFor(userId)
-    return FH.healCredit[userId] or 0
-end
-
 local function myHRP()
     local c = LP.Character
     return c and c:FindFirstChild("HumanoidRootPart")
@@ -75,6 +82,18 @@ end
 
 local function withinSustain(hrp)
     return FH.infiniteRange or dist(hrp) <= SUSTAIN_RANGE
+end
+
+local function fireGiveSpeedBoost()
+    local ok = pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
+    markCooldownStarted() -- always, regardless of why we called it
+    return ok
+end
+
+local function cooldownIsReady()
+    if FH.noHealCooldown then return true end
+    if tick() < cooldownLockedUntil then return false end
+    return FH.healCooldownReady
 end
 
 -- ========== Auto Heal / Auto Heal Self ==========
@@ -105,16 +124,14 @@ end
 
 local healStartedAt = nil
 
--- Runs ONE full 30-point cycle on `target`, exactly like the real script
--- does, including the finalizing GiveSpeedBoost call. If "No Healing
--- Limit" is on and the target still needs healing afterward, it
--- immediately starts another cycle instead of stopping, so you never need
--- to reselect the same target.
+-- HealTick = the actual heal (5 points each, real healing).
+-- GiveSpeedBoost = finalizes the cycle for ANY reason (30 points reached OR
+-- target already at full HP), grants XP/money, and starts the server's real
+-- cooldown. Exactly one GiveSpeedBoost call happens per cycle, never more.
 local function runHeal(target)
     if not HealEv or FH.healTarget then return end
     FH.healTarget = target
     healStartedAt = tick()
-    local userId = target.UserId
     dbg("runHeal: starting on", target.Name)
 
     task.spawn(function()
@@ -122,8 +139,9 @@ local function runHeal(target)
 
         local ok, err = pcall(function()
             while FH.healTarget == session do
-                local progress = creditFor(userId)
+                local progress = 0
                 local visualsSent = false
+                local boostFired = false
                 local cycleDone = false
 
                 while not cycleDone and FH.healTarget == session do
@@ -131,13 +149,12 @@ local function runHeal(target)
                     local hum = char and char:FindFirstChildOfClass("Humanoid")
                     local hrp = char and char:FindFirstChild("HumanoidRootPart")
                     if not (hum and hrp) or hum.Health <= 0 then
-                        dbg("runHeal: stopped, target has no valid character/health")
+                        dbg("runHeal: stopped, target has no valid character/health (no boost sent)")
                         cycleDone = true
                         break
                     end
                     if not withinSustain(hrp) then
-                        dbg("runHeal: stopped, target left sustain range")
-                        FH.healCredit[userId] = progress
+                        dbg("runHeal: stopped, target left sustain range (no boost sent)")
                         cycleDone = true
                         break
                     end
@@ -149,24 +166,21 @@ local function runHeal(target)
                     end
 
                     if hum.Health >= hum.MaxHealth then
-                        pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
-                        FH.healCredit[userId] = 0
-                        dbg("runHeal: target is full HP, finalized with GiveSpeedBoost")
+                        fireGiveSpeedBoost()
+                        boostFired = true
+                        dbg("runHeal: target reached full HP, GiveSpeedBoost sent (1 time)")
                         cycleDone = true
                         break
                     end
 
-                    if progress < 30 then
-                        local okt = pcall(function() HealEv:FireServer("HealTick", target) end)
-                        if not okt then dbg("runHeal: HealTick FireServer threw an error") end
-                        progress = progress + 5
-                        FH.healCredit[userId] = math.min(progress, 30)
-                    end
+                    local okt = pcall(function() HealEv:FireServer("HealTick", target) end)
+                    if not okt then dbg("runHeal: HealTick FireServer threw an error") end
+                    progress = progress + 5
 
                     if progress >= 30 then
-                        pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
-                        FH.healCredit[userId] = 0
-                        dbg("runHeal: completed a 30-point cycle, finalized with GiveSpeedBoost")
+                        fireGiveSpeedBoost()
+                        boostFired = true
+                        dbg("runHeal: completed a 30-point cycle, GiveSpeedBoost sent (1 time)")
                         cycleDone = true
                         break
                     end
@@ -178,16 +192,26 @@ local function runHeal(target)
                     pcall(function() HealEv:FireServer("StopVisuals") end)
                 end
 
-                -- Decide whether to loop into another cycle (No Healing Limit)
+                -- Re-check status AFTER the cooldown has started, purely to
+                -- decide whether to loop again -- never to fire another boost.
                 local char = target.Character
                 local hum = char and char:FindFirstChildOfClass("Humanoid")
                 local hrp = char and char:FindFirstChild("HumanoidRootPart")
                 local stillNeedsHealing = hum and hrp and hum.Health > 0 and hum.Health < hum.MaxHealth and withinSustain(hrp)
 
-                if not (FH.noHealLimit and stillNeedsHealing) then
+                if not (boostFired and FH.noHealLimit and stillNeedsHealing) then
                     break
                 end
-                dbg("runHeal: No Healing Limit active, starting another cycle on", target.Name)
+
+                -- A real cooldown was just triggered by GiveSpeedBoost: always
+                -- wait it out before starting another cycle, no exceptions,
+                -- so we never call GiveSpeedBoost twice back-to-back.
+                local waited = 0
+                while not cooldownIsReady() and waited < (COOLDOWN_SECS + 10) and FH.healTarget == session do
+                    task.wait(0.25)
+                    waited = waited + 0.25
+                end
+                dbg("runHeal: No Healing Limit active, cooldown cleared, starting another cycle on", target.Name)
             end
         end)
 
@@ -201,13 +225,10 @@ local function runHeal(target)
     end)
 end
 
--- Safety net: if the heal lock is ever held way longer than any real heal
--- could take, force it open again so Auto Heal / Auto Heal Self never get
--- stuck forever.
 task.spawn(function()
     while true do
         task.wait(2)
-        if FH.healTarget and healStartedAt and (tick() - healStartedAt) > HEAL_WATCHDOG_SECS then
+        if FH.healTarget and healStartedAt and (tick() - healStartedAt) > (HEAL_WATCHDOG_SECS + COOLDOWN_SECS) then
             dbg("watchdog: heal lock held too long, force releasing")
             FH.healTarget = nil
             healStartedAt = nil
@@ -223,7 +244,7 @@ task.spawn(function()
         local wantsAuto = FH.on.autoHeal or FH.on.autoHealSelf
         if not wantsAuto or FH.healTarget then continue end
 
-        if not FH.noHealCooldown and not FH.healCooldownReady then
+        if not cooldownIsReady() then
             if tick() - lastCooldownCheck > 0.5 then
                 lastCooldownCheck = tick()
                 pcall(function() HealEv:FireServer("RequestCooldownCheck") end)
@@ -243,7 +264,7 @@ task.spawn(function()
     end
 end)
 
--- ========== I JUST HIT THE JACKPOOOOTTTTTT (no health requirement at all) ==========
+-- ========== I JUST HIT THE JACKPOOOOTTTTTT ==========
 local function pickJackpotTarget()
     local best, bestDist = nil, math.huge
     for _, p in ipairs(PL:GetPlayers()) do
@@ -278,11 +299,14 @@ task.spawn(function()
             end
             continue
         end
-        for i = 1, 4 do
-            local ok1 = pcall(function() HealEv:FireServer("StartVisuals", target) end)
-            local ok2 = pcall(function() HealEv:FireServer("HealTick", target) end)
-            local ok3 = pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
-            if not (ok1 and ok2 and ok3) then dbg("jackpot: a FireServer call threw an error") end
+        local ok1 = pcall(function() HealEv:FireServer("StartVisuals", target) end)
+        local ok2 = pcall(function() HealEv:FireServer("HealTick", target) end)
+        local ok3 = fireGiveSpeedBoost()
+        if not (ok1 and ok2 and ok3) then dbg("jackpot: a FireServer call threw an error") end
+        local waited = 0
+        while not cooldownIsReady() and waited < (COOLDOWN_SECS + 10) do
+            task.wait(0.25)
+            waited = waited + 0.25
         end
     end
 end)
