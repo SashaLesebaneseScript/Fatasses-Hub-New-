@@ -19,8 +19,9 @@ FH.healCooldownLeft = 0
 FH.healCredit = FH.healCredit or {}
 FH.healTarget = nil
 
-local RANGE = 22 -- matches the real script's distance check
-local HEAL_WATCHDOG_SECS = 25 -- force-release the heal lock if it's held way longer than any real heal needs
+local SELECT_RANGE = 22  -- matches the real script's "too far" check when picking a target
+local SUSTAIN_RANGE = 20 -- matches the real script's "interrupted" check while already healing
+local HEAL_WATCHDOG_SECS = 25
 
 local HealEv = nil
 task.spawn(function()
@@ -62,11 +63,18 @@ local function myHRP()
     return c and c:FindFirstChild("HumanoidRootPart")
 end
 
-local function inRange(hrp)
-    if FH.infiniteRange then return true end
+local function dist(hrp)
     local mh = myHRP()
-    if not mh or not hrp then return false end
-    return (mh.Position - hrp.Position).Magnitude <= RANGE
+    if not mh or not hrp then return math.huge end
+    return (mh.Position - hrp.Position).Magnitude
+end
+
+local function withinSelect(hrp)
+    return FH.infiniteRange or dist(hrp) <= SELECT_RANGE
+end
+
+local function withinSustain(hrp)
+    return FH.infiniteRange or dist(hrp) <= SUSTAIN_RANGE
 end
 
 -- ========== Auto Heal / Auto Heal Self ==========
@@ -74,22 +82,19 @@ local function pickTarget(selfOnly)
     if selfOnly then
         local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
         if hum and hum.Health > 0 and hum.Health < hum.MaxHealth then
-            if FH.noHealLimit or creditFor(LP.UserId) < 30 then
-                return LP
-            end
+            return LP
         end
         return nil
     end
     local best, bestDist = nil, math.huge
-    local mh = myHRP()
     for _, p in ipairs(PL:GetPlayers()) do
         if p ~= LP then
             local c = p.Character
             local hum = c and c:FindFirstChildOfClass("Humanoid")
             local hrp = c and c:FindFirstChild("HumanoidRootPart")
             if hum and hrp and hum.Health > 0 and hum.Health < hum.MaxHealth and not isExperimentPlayer(p) then
-                if (FH.noHealLimit or creditFor(p.UserId) < 30) and inRange(hrp) then
-                    local d = mh and (mh.Position - hrp.Position).Magnitude or 0
+                if withinSelect(hrp) then
+                    local d = dist(hrp)
                     if d < bestDist then bestDist = d; best = p end
                 end
             end
@@ -100,70 +105,94 @@ end
 
 local healStartedAt = nil
 
+-- Runs ONE full 30-point cycle on `target`, exactly like the real script
+-- does, including the finalizing GiveSpeedBoost call. If "No Healing
+-- Limit" is on and the target still needs healing afterward, it
+-- immediately starts another cycle instead of stopping, so you never need
+-- to reselect the same target.
 local function runHeal(target)
     if not HealEv or FH.healTarget then return end
     FH.healTarget = target
     healStartedAt = tick()
     local userId = target.UserId
-    local visualsSent = false
-    dbg("runHeal: starting on", target.Name, "resuming credit:", creditFor(userId))
+    dbg("runHeal: starting on", target.Name)
 
     task.spawn(function()
         local session = target
 
         local ok, err = pcall(function()
-            local progress = creditFor(userId)
             while FH.healTarget == session do
+                local progress = creditFor(userId)
+                local visualsSent = false
+                local cycleDone = false
+
+                while not cycleDone and FH.healTarget == session do
+                    local char = target.Character
+                    local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                    if not (hum and hrp) or hum.Health <= 0 then
+                        dbg("runHeal: stopped, target has no valid character/health")
+                        cycleDone = true
+                        break
+                    end
+                    if not withinSustain(hrp) then
+                        dbg("runHeal: stopped, target left sustain range")
+                        FH.healCredit[userId] = progress
+                        cycleDone = true
+                        break
+                    end
+
+                    if not visualsSent then
+                        local okv = pcall(function() HealEv:FireServer("StartVisuals", target) end)
+                        if not okv then dbg("runHeal: StartVisuals FireServer threw an error") end
+                        visualsSent = true
+                    end
+
+                    if hum.Health >= hum.MaxHealth then
+                        pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
+                        FH.healCredit[userId] = 0
+                        dbg("runHeal: target is full HP, finalized with GiveSpeedBoost")
+                        cycleDone = true
+                        break
+                    end
+
+                    if progress < 30 then
+                        local okt = pcall(function() HealEv:FireServer("HealTick", target) end)
+                        if not okt then dbg("runHeal: HealTick FireServer threw an error") end
+                        progress = progress + 5
+                        FH.healCredit[userId] = math.min(progress, 30)
+                    end
+
+                    if progress >= 30 then
+                        pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
+                        FH.healCredit[userId] = 0
+                        dbg("runHeal: completed a 30-point cycle, finalized with GiveSpeedBoost")
+                        cycleDone = true
+                        break
+                    end
+
+                    task.wait(1)
+                end
+
+                if visualsSent then
+                    pcall(function() HealEv:FireServer("StopVisuals") end)
+                end
+
+                -- Decide whether to loop into another cycle (No Healing Limit)
                 local char = target.Character
                 local hum = char and char:FindFirstChildOfClass("Humanoid")
                 local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                if not (hum and hrp) or hum.Health <= 0 then
-                    dbg("runHeal: stopped, target has no valid character/health")
+                local stillNeedsHealing = hum and hrp and hum.Health > 0 and hum.Health < hum.MaxHealth and withinSustain(hrp)
+
+                if not (FH.noHealLimit and stillNeedsHealing) then
                     break
                 end
-                if not inRange(hrp) then
-                    dbg("runHeal: stopped, target left range")
-                    break
-                end
-
-                if not visualsSent then
-                    local okv = pcall(function() HealEv:FireServer("StartVisuals", target) end)
-                    if not okv then dbg("runHeal: StartVisuals FireServer threw an error") end
-                    visualsSent = true
-                end
-
-                if hum.Health >= hum.MaxHealth then
-                    pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
-                    FH.healCredit[userId] = 0 -- reset, matches the real script's own behavior
-                    dbg("runHeal: target is full HP, finishing (credit reset to 0)")
-                    break
-                end
-
-                if FH.noHealLimit or progress < 30 then
-                    local okt = pcall(function() HealEv:FireServer("HealTick", target) end)
-                    if not okt then dbg("runHeal: HealTick FireServer threw an error") end
-                    progress = progress + 5
-                    if not FH.noHealLimit then
-                        FH.healCredit[userId] = math.min(progress, 30)
-                    end
-                end
-
-                if not FH.noHealLimit and progress >= 30 then
-                    pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
-                    FH.healCredit[userId] = 0 -- reset, so this target can be healed again later
-                    dbg("runHeal: hit the 30 cap, finishing (credit reset to 0)")
-                    break
-                end
-
-                task.wait(1)
+                dbg("runHeal: No Healing Limit active, starting another cycle on", target.Name)
             end
         end)
 
         if not ok then
             dbg("runHeal: internal error, releasing lock ->", tostring(err))
-        end
-        if visualsSent then
-            pcall(function() HealEv:FireServer("StopVisuals") end)
         end
         if FH.healTarget == session then
             FH.healTarget = nil
@@ -173,8 +202,8 @@ local function runHeal(target)
 end
 
 -- Safety net: if the heal lock is ever held way longer than any real heal
--- could take (e.g. an edge case the pcall above didn't anticipate), force
--- it open again so Auto Heal / Auto Heal Self never get stuck forever.
+-- could take, force it open again so Auto Heal / Auto Heal Self never get
+-- stuck forever.
 task.spawn(function()
     while true do
         task.wait(2)
@@ -216,7 +245,6 @@ end)
 
 -- ========== I JUST HIT THE JACKPOOOOTTTTTT (no health requirement at all) ==========
 local function pickJackpotTarget()
-    local mh = myHRP()
     local best, bestDist = nil, math.huge
     for _, p in ipairs(PL:GetPlayers()) do
         if p ~= LP then
@@ -224,9 +252,9 @@ local function pickJackpotTarget()
             local hum = c and c:FindFirstChildOfClass("Humanoid")
             local hrp = c and c:FindFirstChild("HumanoidRootPart")
             if hum and hrp and hum.Health > 0 and not isExperimentPlayer(p) then
-                local d = mh and (mh.Position - hrp.Position).Magnitude or 0
-                if (FH.infiniteRange or d <= RANGE) and d < bestDist then
-                    bestDist, best = d, p
+                if withinSustain(hrp) then
+                    local d = dist(hrp)
+                    if d < bestDist then bestDist, best = d, p end
                 end
             end
         end
