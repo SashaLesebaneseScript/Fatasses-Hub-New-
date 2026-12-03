@@ -20,6 +20,7 @@ FH.healCredit = FH.healCredit or {}
 FH.healTarget = nil
 
 local RANGE = 22 -- matches the real script's distance check
+local HEAL_WATCHDOG_SECS = 25 -- force-release the heal lock if it's held way longer than any real heal needs
 
 local HealEv = nil
 task.spawn(function()
@@ -68,7 +69,7 @@ local function inRange(hrp)
     return (mh.Position - hrp.Position).Magnitude <= RANGE
 end
 
--- ========== Auto Heal / Auto Heal Self (require an injured target, like real healing) ==========
+-- ========== Auto Heal / Auto Heal Self ==========
 local function pickTarget(selfOnly)
     if selfOnly then
         local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
@@ -97,64 +98,93 @@ local function pickTarget(selfOnly)
     return best
 end
 
+local healStartedAt = nil
+
 local function runHeal(target)
     if not HealEv or FH.healTarget then return end
     FH.healTarget = target
+    healStartedAt = tick()
     local userId = target.UserId
-    local progress = FH.noHealLimit and 0 or creditFor(userId)
     local visualsSent = false
-    dbg("runHeal: starting on", target.Name)
+    dbg("runHeal: starting on", target.Name, "resuming credit:", creditFor(userId))
 
     task.spawn(function()
         local session = target
-        while FH.healTarget == session do
-            local char = target.Character
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if not (hum and hrp) or hum.Health <= 0 then
-                dbg("runHeal: stopped, target has no valid character/health")
-                break
-            end
-            if not inRange(hrp) then
-                dbg("runHeal: stopped, target left range")
-                break
-            end
 
-            if not visualsSent then
-                local ok = pcall(function() HealEv:FireServer("StartVisuals", target) end)
-                if not ok then dbg("runHeal: StartVisuals FireServer threw an error") end
-                visualsSent = true
-            end
+        local ok, err = pcall(function()
+            local progress = creditFor(userId)
+            while FH.healTarget == session do
+                local char = target.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                if not (hum and hrp) or hum.Health <= 0 then
+                    dbg("runHeal: stopped, target has no valid character/health")
+                    break
+                end
+                if not inRange(hrp) then
+                    dbg("runHeal: stopped, target left range")
+                    break
+                end
 
-            if hum.Health >= hum.MaxHealth then
-                pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
-                dbg("runHeal: target is full HP, finishing")
-                break
-            end
+                if not visualsSent then
+                    local okv = pcall(function() HealEv:FireServer("StartVisuals", target) end)
+                    if not okv then dbg("runHeal: StartVisuals FireServer threw an error") end
+                    visualsSent = true
+                end
 
-            if FH.noHealLimit or progress < 30 then
-                local ok = pcall(function() HealEv:FireServer("HealTick", target) end)
-                if not ok then dbg("runHeal: HealTick FireServer threw an error") end
-                progress = progress + 5
-                FH.healCredit[userId] = FH.noHealLimit and progress or math.min(progress, 30)
-            end
+                if hum.Health >= hum.MaxHealth then
+                    pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
+                    FH.healCredit[userId] = 0 -- reset, matches the real script's own behavior
+                    dbg("runHeal: target is full HP, finishing (credit reset to 0)")
+                    break
+                end
 
-            if not FH.noHealLimit and progress >= 30 then
-                pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
-                dbg("runHeal: hit the 30 cap, finishing")
-                break
-            end
+                if FH.noHealLimit or progress < 30 then
+                    local okt = pcall(function() HealEv:FireServer("HealTick", target) end)
+                    if not okt then dbg("runHeal: HealTick FireServer threw an error") end
+                    progress = progress + 5
+                    if not FH.noHealLimit then
+                        FH.healCredit[userId] = math.min(progress, 30)
+                    end
+                end
 
-            task.wait(1)
+                if not FH.noHealLimit and progress >= 30 then
+                    pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
+                    FH.healCredit[userId] = 0 -- reset, so this target can be healed again later
+                    dbg("runHeal: hit the 30 cap, finishing (credit reset to 0)")
+                    break
+                end
+
+                task.wait(1)
+            end
+        end)
+
+        if not ok then
+            dbg("runHeal: internal error, releasing lock ->", tostring(err))
         end
         if visualsSent then
             pcall(function() HealEv:FireServer("StopVisuals") end)
         end
         if FH.healTarget == session then
             FH.healTarget = nil
+            healStartedAt = nil
         end
     end)
 end
+
+-- Safety net: if the heal lock is ever held way longer than any real heal
+-- could take (e.g. an edge case the pcall above didn't anticipate), force
+-- it open again so Auto Heal / Auto Heal Self never get stuck forever.
+task.spawn(function()
+    while true do
+        task.wait(2)
+        if FH.healTarget and healStartedAt and (tick() - healStartedAt) > HEAL_WATCHDOG_SECS then
+            dbg("watchdog: heal lock held too long, force releasing")
+            FH.healTarget = nil
+            healStartedAt = nil
+        end
+    end
+end)
 
 local lastCooldownCheck, lastNoTargetDbg = 0, 0
 task.spawn(function()
