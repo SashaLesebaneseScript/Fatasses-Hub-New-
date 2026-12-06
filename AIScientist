@@ -1,6 +1,6 @@
 local FH = getgenv().FH
 if not FH or not FH.p1 then return end
-FH.p10 = false -- Esto fuerza a que el script se ejecute y actualice la pestaña
+FH.p10 = false -- Forzar recarga
 
 local RS, PL, LP, RST = FH.RS, FH.PL, FH.LP, FH.RST
 local C = FH.C
@@ -719,6 +719,7 @@ FH.panel = function()
     local new, corner, stroke = K.new, K.corner, K.stroke
     local teal = Color3.fromRGB(80, 230, 220)
 
+    -- Evitamos la animación (entrance) para que sea visible al instante
     local card = new("CanvasGroup", {Size = UDim2.new(1, -6, 0, 62), BackgroundColor3 = C.bg_card, BackgroundTransparency = 0.1, BorderSizePixel = 0}, FH.oc)
     card:SetAttribute("FH_Section", true)
     corner(card, 12)
@@ -731,7 +732,7 @@ FH.panel = function()
         Size = UDim2.new(1, -28, 0, 22), Position = UDim2.new(0, 14, 0, 28), BackgroundTransparency = 1, Text = FH.aiStatus or "Off",
         TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd
     }, card)
-    K.entrance(card)
+    card.GroupTransparency = 0 -- Forzar visibilidad
 
     FH.crearOpcion("AI Play Scientist", function(v) return setAI(v) end)
 
@@ -749,6 +750,11 @@ FH.panel = function()
         TextColor3 = C.text_sub, Font = Enum.Font.Gotham, TextSize = 12, TextWrapped = true,
         TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top
     }, info)
-    K.entrance(info)
+    info.GroupTransparency = 0 -- Forzar visibilidad
 end
 FH.p10 = true
+
+-- Forzar actualización del panel inmediatamente
+if FH.panel then pcall(FH.panel) end
+
+print("[FH AI] ¡Script cargado correctamente! Revisa la pestaña AI Scientist.")
