@@ -8,14 +8,9 @@ local function dbg(...)
     end
 end
 
-FH.infiniteRange = false
-FH.noHealLimit = false
-FH.noHealCooldown = false
 FH.on.autoHeal = false
 FH.on.autoHealSelf = false
 FH.on.jackpot = false
-FH.healCooldownReady = true
-FH.healCooldownLeft = 0
 FH.healTarget = nil
 
 local SELECT_RANGE = 22  -- matches the real script's "too far" check when picking a target
@@ -24,11 +19,12 @@ local HEAL_WATCHDOG_SECS = 25
 local COOLDOWN_SECS = 30 -- the ability's own cooldown length, used as a local fallback
 
 local HealEv = nil
-local cooldownLockedUntil = 0 -- tick() timestamp; set the instant we call GiveSpeedBoost, for ANY reason
+local healCooldownReady = true
+local cooldownLockedUntil = 0 -- tick() timestamp; set the instant we call GiveSpeedBoost
 
 local function markCooldownStarted()
     cooldownLockedUntil = tick() + COOLDOWN_SECS
-    FH.healCooldownReady = false
+    healCooldownReady = false
     dbg("GiveSpeedBoost fired -> cooldown started locally for", COOLDOWN_SECS, "s")
 end
 
@@ -41,12 +37,9 @@ task.spawn(function()
             dbg("HealingEvent found, ready to use")
             HealEv.OnClientEvent:Connect(function(action, a, b)
                 if action == "CooldownUpdate" then
-                    FH.healCooldownReady = (a == true)
-                    FH.healCooldownLeft = tonumber(b) or 0
-                    if a == true then
-                        cooldownLockedUntil = 0
-                    end
-                    dbg("CooldownUpdate -> ready:", FH.healCooldownReady, "left:", FH.healCooldownLeft)
+                    healCooldownReady = (a == true)
+                    if a == true then cooldownLockedUntil = 0 end
+                    dbg("CooldownUpdate -> ready:", healCooldownReady)
                 end
             end)
         else
@@ -76,27 +69,17 @@ local function dist(hrp)
     return (mh.Position - hrp.Position).Magnitude
 end
 
-local function withinSelect(hrp)
-    return FH.infiniteRange or dist(hrp) <= SELECT_RANGE
-end
-
-local function withinSustain(hrp)
-    return FH.infiniteRange or dist(hrp) <= SUSTAIN_RANGE
-end
-
 local function fireGiveSpeedBoost()
     local ok = pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
-    markCooldownStarted() -- always, regardless of why we called it
+    markCooldownStarted()
     return ok
 end
 
 local function cooldownIsReady()
-    if FH.noHealCooldown then return true end
     if tick() < cooldownLockedUntil then return false end
-    return FH.healCooldownReady
+    return healCooldownReady
 end
 
--- ========== Auto Heal / Auto Heal Self ==========
 local function pickTarget(selfOnly)
     if selfOnly then
         local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
@@ -112,7 +95,7 @@ local function pickTarget(selfOnly)
             local hum = c and c:FindFirstChildOfClass("Humanoid")
             local hrp = c and c:FindFirstChild("HumanoidRootPart")
             if hum and hrp and hum.Health > 0 and hum.Health < hum.MaxHealth and not isExperimentPlayer(p) then
-                if withinSelect(hrp) then
+                if dist(hrp) <= SELECT_RANGE then
                     local d = dist(hrp)
                     if d < bestDist then bestDist = d; best = p end
                 end
@@ -124,10 +107,10 @@ end
 
 local healStartedAt = nil
 
--- HealTick = the actual heal (5 points each, real healing).
--- GiveSpeedBoost = finalizes the cycle for ANY reason (30 points reached OR
--- target already at full HP), grants XP/money, and starts the server's real
--- cooldown. Exactly one GiveSpeedBoost call happens per cycle, never more.
+-- One full cycle: StartVisuals -> up to 6x HealTick (5 each, real healing)
+-- -> GiveSpeedBoost exactly once (grants XP/money and starts the real
+-- server cooldown). No bypass toggles: this is simply the real heal flow,
+-- automated.
 local function runHeal(target)
     if not HealEv or FH.healTarget then return end
     FH.healTarget = target
@@ -136,87 +119,55 @@ local function runHeal(target)
 
     task.spawn(function()
         local session = target
-
         local ok, err = pcall(function()
+            local progress = 0
+            local visualsSent = false
+
             while FH.healTarget == session do
-                local progress = 0
-                local visualsSent = false
-                local boostFired = false
-                local cycleDone = false
-
-                while not cycleDone and FH.healTarget == session do
-                    local char = target.Character
-                    local hum = char and char:FindFirstChildOfClass("Humanoid")
-                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                    if not (hum and hrp) or hum.Health <= 0 then
-                        dbg("runHeal: stopped, target has no valid character/health (no boost sent)")
-                        cycleDone = true
-                        break
-                    end
-                    if not withinSustain(hrp) then
-                        dbg("runHeal: stopped, target left sustain range (no boost sent)")
-                        cycleDone = true
-                        break
-                    end
-
-                    if not visualsSent then
-                        local okv = pcall(function() HealEv:FireServer("StartVisuals", target) end)
-                        if not okv then dbg("runHeal: StartVisuals FireServer threw an error") end
-                        visualsSent = true
-                    end
-
-                    if hum.Health >= hum.MaxHealth then
-                        fireGiveSpeedBoost()
-                        boostFired = true
-                        dbg("runHeal: target reached full HP, GiveSpeedBoost sent (1 time)")
-                        cycleDone = true
-                        break
-                    end
-
-                    local okt = pcall(function() HealEv:FireServer("HealTick", target) end)
-                    if not okt then dbg("runHeal: HealTick FireServer threw an error") end
-                    progress = progress + 5
-
-                    if progress >= 30 then
-                        fireGiveSpeedBoost()
-                        boostFired = true
-                        dbg("runHeal: completed a 30-point cycle, GiveSpeedBoost sent (1 time)")
-                        cycleDone = true
-                        break
-                    end
-
-                    task.wait(1)
-                end
-
-                if visualsSent then
-                    pcall(function() HealEv:FireServer("StopVisuals") end)
-                end
-
-                -- Re-check status AFTER the cooldown has started, purely to
-                -- decide whether to loop again -- never to fire another boost.
                 local char = target.Character
                 local hum = char and char:FindFirstChildOfClass("Humanoid")
                 local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                local stillNeedsHealing = hum and hrp and hum.Health > 0 and hum.Health < hum.MaxHealth and withinSustain(hrp)
-
-                if not (boostFired and FH.noHealLimit and stillNeedsHealing) then
+                if not (hum and hrp) or hum.Health <= 0 then
+                    dbg("runHeal: stopped, target has no valid character/health")
+                    break
+                end
+                if dist(hrp) > SUSTAIN_RANGE then
+                    dbg("runHeal: stopped, target left sustain range")
                     break
                 end
 
-                -- A real cooldown was just triggered by GiveSpeedBoost: always
-                -- wait it out before starting another cycle, no exceptions,
-                -- so we never call GiveSpeedBoost twice back-to-back.
-                local waited = 0
-                while not cooldownIsReady() and waited < (COOLDOWN_SECS + 10) and FH.healTarget == session do
-                    task.wait(0.25)
-                    waited = waited + 0.25
+                if not visualsSent then
+                    local okv = pcall(function() HealEv:FireServer("StartVisuals", target) end)
+                    if not okv then dbg("runHeal: StartVisuals FireServer threw an error") end
+                    visualsSent = true
                 end
-                dbg("runHeal: No Healing Limit active, cooldown cleared, starting another cycle on", target.Name)
+
+                if hum.Health >= hum.MaxHealth then
+                    fireGiveSpeedBoost()
+                    dbg("runHeal: target reached full HP, GiveSpeedBoost sent")
+                    break
+                end
+
+                local okt = pcall(function() HealEv:FireServer("HealTick", target) end)
+                if not okt then dbg("runHeal: HealTick FireServer threw an error") end
+                progress = progress + 5
+
+                if progress >= 30 then
+                    fireGiveSpeedBoost()
+                    dbg("runHeal: completed the 30-point cycle, GiveSpeedBoost sent")
+                    break
+                end
+
+                task.wait(1)
+            end
+
+            if visualsSent then
+                pcall(function() HealEv:FireServer("StopVisuals") end)
             end
         end)
 
         if not ok then
-            dbg("runHeal: internal error, releasing lock ->", tostring(err))
+            dbg("runHeal: internal error ->", tostring(err))
         end
         if FH.healTarget == session then
             FH.healTarget = nil
@@ -265,6 +216,10 @@ task.spawn(function()
 end)
 
 -- ========== I JUST HIT THE JACKPOOOOTTTTTT ==========
+-- Does not need an injured target: picks the nearest non-Experiment player
+-- (or yourself if no one else is around) and runs the real heal flow on
+-- them regardless of their current health, respecting the real cooldown
+-- between cycles so it never double-fires GiveSpeedBoost.
 local function pickJackpotTarget()
     local best, bestDist = nil, math.huge
     for _, p in ipairs(PL:GetPlayers()) do
@@ -273,7 +228,7 @@ local function pickJackpotTarget()
             local hum = c and c:FindFirstChildOfClass("Humanoid")
             local hrp = c and c:FindFirstChild("HumanoidRootPart")
             if hum and hrp and hum.Health > 0 and not isExperimentPlayer(p) then
-                if withinSustain(hrp) then
+                if dist(hrp) <= SUSTAIN_RANGE then
                     local d = dist(hrp)
                     if d < bestDist then bestDist, best = d, p end
                 end
@@ -291,6 +246,7 @@ task.spawn(function()
     while true do
         task.wait(0.1)
         if not FH.on.jackpot or not HealEv then continue end
+        if not cooldownIsReady() then continue end
         local target = pickJackpotTarget()
         if not target then
             if tick() - lastDbg > 3 then
@@ -303,6 +259,8 @@ task.spawn(function()
         local ok2 = pcall(function() HealEv:FireServer("HealTick", target) end)
         local ok3 = fireGiveSpeedBoost()
         if not (ok1 and ok2 and ok3) then dbg("jackpot: a FireServer call threw an error") end
+        pcall(function() HealEv:FireServer("StopVisuals") end)
+        dbg("jackpot: cycle sent on", target.Name, "- waiting for the real cooldown before the next one")
         local waited = 0
         while not cooldownIsReady() and waited < (COOLDOWN_SECS + 10) do
             task.wait(0.25)
@@ -316,9 +274,6 @@ FH.panel = function()
     origPanel()
     if FH.pestana ~= "Class A" then return end
     local opt = FH.crearOpcion
-    opt("Infinite Healing Range", function(v) FH.infiniteRange = v end)
-    opt("No Healing Limit", function(v) FH.noHealLimit = v end)
-    opt("No Cooldown", function(v) FH.noHealCooldown = v end)
     opt("Auto Heal", function(v) FH.on.autoHeal = v end)
     opt("Auto Heal Self", function(v) FH.on.autoHealSelf = v end)
     opt("I JUST HIT THE JACKPOOOOTTTTTT", function(v) FH.on.jackpot = v end)
