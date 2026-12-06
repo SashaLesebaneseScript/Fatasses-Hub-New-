@@ -1,3 +1,21 @@
+local TABS = {"ESP", "Halloween", "Scientist", "AI Scientist", "Class A", "Class S", "Experiment", "Extra Stuff", "Features"}
+local TAB_DESC = {
+    ["ESP"] = "See tasks, players and lighting through walls",
+    ["Halloween"] = "Seasonal candy tools",
+    ["Scientist"] = "Task helpers and round tools",
+    ["AI Scientist"] = "Autopilot that plays Scientist rounds for you",
+    ["Class A"] = "Healing abilities and team support",
+    ["Class S"] = "Aiming and shooting assistance",
+    ["Experiment"] = "Killer-side combat tools",
+    ["Extra Stuff"] = "Movement, music and privacy",
+    ["Features"] = "A guide to every feature and how to use it"
+}
+local TAB_COLORS = {
+    Color3.fromRGB(255, 105, 180), Color3.fromRGB(255, 150, 60), Color3.fromRGB(110, 255, 150),
+    Color3.fromRGB(80, 230, 220), Color3.fromRGB(90, 170, 255), Color3.fromRGB(255, 80, 100),
+    Color3.fromRGB(180, 120, 255), Color3.fromRGB(255, 220, 90), Color3.fromRGB(240, 240, 255)
+}
+
 if getgenv().FH and getgenv().FH.p1 then return end
 local FH = getgenv().FH or {}
 getgenv().FH = FH
@@ -511,11 +529,15 @@ fr:GetPropertyChangedSignal("Visible"):Connect(function()
     end
 end)
 
-local TABS = {"ESP", "Halloween", "Scientist", "Class A", "Class S", "Experiment", "Extra Stuff", "Features"}
+-- ═══════════════════════════════════════════════════════════
+-- BLOQUE 1: TABS actualizados (segunda declaración — funcional)
+-- ═══════════════════════════════════════════════════════════
+local TABS = {"ESP", "Halloween", "Scientist", "AI Scientist", "Class A", "Class S", "Experiment", "Extra Stuff", "Features"}
 local TAB_DESC = {
     ["ESP"] = "See tasks, players and lighting through walls",
     ["Halloween"] = "Seasonal candy tools",
     ["Scientist"] = "Task helpers and round tools",
+    ["AI Scientist"] = "Autopilot that plays Scientist rounds for you",
     ["Class A"] = "Healing abilities and team support",
     ["Class S"] = "Aiming and shooting assistance",
     ["Experiment"] = "Killer-side combat tools",
@@ -524,8 +546,8 @@ local TAB_DESC = {
 }
 local TAB_COLORS = {
     Color3.fromRGB(255, 105, 180), Color3.fromRGB(255, 150, 60), Color3.fromRGB(110, 255, 150),
-    Color3.fromRGB(90, 170, 255), Color3.fromRGB(255, 80, 100), Color3.fromRGB(180, 120, 255),
-    Color3.fromRGB(255, 220, 90), Color3.fromRGB(240, 240, 255)
+    Color3.fromRGB(80, 230, 220), Color3.fromRGB(90, 170, 255), Color3.fromRGB(255, 80, 100),
+    Color3.fromRGB(180, 120, 255), Color3.fromRGB(255, 220, 90), Color3.fromRGB(240, 240, 255)
 }
 
 local side = new("Frame", {Name = "Sidebar", Size = UDim2.new(0, 120, 1, -60), Position = UDim2.new(0, 8, 0, 52), BackgroundColor3 = C.bg_dark, BackgroundTransparency = 0.45, BorderSizePixel = 0}, fr)
