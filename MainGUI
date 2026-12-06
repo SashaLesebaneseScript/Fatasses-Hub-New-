@@ -250,7 +250,7 @@ local TIPS = {
     "Full Bright makes dark maps easy to read",
     "Inf Stamina keeps you sprinting at full speed",
     "Noclip lets you slip through walls",
-    "Auto Generator solves the tube puzzle for you",
+    "Auto Tube (Legit) solves the tube puzzle for you",
     "Legit Console Minigame repeats the pattern for you",
     "Anti Stun keeps stuns from slowing you down",
     "Every toggle pops up a small notification",
@@ -929,15 +929,24 @@ FH.panel = function()
     FH.oc.CanvasPosition = Vector2.new(0, 0)
 end
 
-local orb = new("Frame", {Name = "Toggle", Size = UDim2.new(0, 52, 0, 52), Position = UDim2.new(0, 14, 0, 120), BackgroundColor3 = WHITE, BorderSizePixel = 0}, sg)
+local orb = new("Frame", {Name = "Toggle", Size = UDim2.new(0, 52, 0, 52), Position = UDim2.new(0, 14, 0, 120), BackgroundColor3 = C.bg_dark, BorderSizePixel = 0, ClipsDescendants = true}, sg)
 round(orb)
-local orbGrad = grad(orb, C.accent, C.accent3, 45)
-loopTween(orbGrad, 3, {Rotation = 405}, Enum.EasingStyle.Linear, false)
 local orbStroke = stroke(orb, WHITE, 2, 0.5)
 local orbScale = new("UIScale", {Scale = 1}, orb)
 
+local orbBg = new("ImageLabel", {
+    Size = UDim2.new(1.5, 0, 1.5, 0), Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5),
+    BackgroundTransparency = 1, Image = "rbxassetid://84563104414059", ScaleType = Enum.ScaleType.Fit
+}, orb)
+loopTween(orbBg, 7, {Rotation = 360}, Enum.EasingStyle.Linear, false)
+
+new("ImageLabel", {
+    Size = UDim2.new(0.8, 0, 0.8, 0), Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5),
+    BackgroundTransparency = 1, Image = "rbxassetid://76274088519904", ScaleType = Enum.ScaleType.Fit, ZIndex = 2
+}, orb)
+
 for k = 1, 2 do
-    local ringO = new("Frame", {Size = UDim2.new(0, 52, 0, 52), Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(.5, .5), BackgroundTransparency = 1}, orb)
+    local ringO = new("Frame", {Size = UDim2.new(0, 52, 0, 52), Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(.5, .5), BackgroundTransparency = 1, ZIndex = 3}, orb)
     round(ringO)
     local rs = stroke(ringO, C.accent, 2, 0.3)
     task.delay((k - 1) * 1, function()
@@ -947,8 +956,6 @@ for k = 1, 2 do
         end
     end)
 end
-
-new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "FH", TextColor3 = WHITE, Font = Enum.Font.GothamBlack, TextSize = 20}, orb)
 
 local lockBadge = new("Frame", {Size = UDim2.new(0, 20, 0, 20), Position = UDim2.new(1, -6, 0, -4), BackgroundColor3 = C.bg_dark, BorderSizePixel = 0, Visible = false, ZIndex = 5}, orb)
 round(lockBadge)
@@ -965,7 +972,7 @@ FH.setOrbLocked = function(v)
     tween(orbStroke, 0.25, {Transparency = FH.lockOrb and 0 or 0.5, Thickness = FH.lockOrb and 3 or 2})
 end
 
-local obtn = new("TextButton", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false}, orb)
+local obtn = new("TextButton", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 7}, orb)
 
 local dragB, dStart, bStart, moved = false, nil, nil, false
 obtn.InputBegan:Connect(function(i)
