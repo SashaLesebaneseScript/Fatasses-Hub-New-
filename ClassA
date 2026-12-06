@@ -19,13 +19,15 @@ local HEAL_WATCHDOG_SECS = 25
 local COOLDOWN_SECS = 30 -- the ability's own cooldown length, used as a local fallback
 
 local HealEv = nil
-local healCooldownReady = true
-local cooldownLockedUntil = 0 -- tick() timestamp; set the instant we call GiveSpeedBoost
+local cooldownLockedUntil = 0 -- tick() timestamp until which the ability is on cooldown
 
 local function markCooldownStarted()
     cooldownLockedUntil = tick() + COOLDOWN_SECS
-    healCooldownReady = false
     dbg("GiveSpeedBoost fired -> cooldown started locally for", COOLDOWN_SECS, "s")
+end
+
+local function cooldownIsReady()
+    return tick() >= cooldownLockedUntil
 end
 
 task.spawn(function()
@@ -37,14 +39,30 @@ task.spawn(function()
             dbg("HealingEvent found, ready to use")
             HealEv.OnClientEvent:Connect(function(action, a, b)
                 if action == "CooldownUpdate" then
-                    healCooldownReady = (a == true)
-                    if a == true then cooldownLockedUntil = 0 end
-                    dbg("CooldownUpdate -> ready:", healCooldownReady)
+                    if a == true then
+                        cooldownLockedUntil = 0
+                    else
+                        cooldownLockedUntil = tick() + math.max(tonumber(b) or 0, 1)
+                    end
+                    dbg("CooldownUpdate -> ready:", a == true, "left:", tonumber(b) or 0)
                 end
             end)
         else
             warn("[FH Class A] Could not find ReplicatedStorage.HealingAbility.HealingEvent yet, retrying...")
             task.wait(2)
+        end
+    end
+end)
+
+-- The server only reports the cooldown when asked, exactly like the real
+-- script does every 0.5s. Without this the cooldown never gets refreshed.
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if not HealEv then continue end
+        local wants = FH.on.autoHeal or FH.on.autoHealSelf or FH.on.jackpot
+        if wants and not cooldownIsReady() and not FH.healTarget then
+            pcall(function() HealEv:FireServer("RequestCooldownCheck") end)
         end
     end
 end)
@@ -75,11 +93,6 @@ local function fireGiveSpeedBoost()
     return ok
 end
 
-local function cooldownIsReady()
-    if tick() < cooldownLockedUntil then return false end
-    return healCooldownReady
-end
-
 local function pickTarget(selfOnly)
     if selfOnly then
         local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
@@ -107,10 +120,6 @@ end
 
 local healStartedAt = nil
 
--- One full cycle: StartVisuals -> up to 6x HealTick (5 each, real healing)
--- -> GiveSpeedBoost exactly once (grants XP/money and starts the real
--- server cooldown). No bypass toggles: this is simply the real heal flow,
--- automated.
 local function runHeal(target)
     if not HealEv or FH.healTarget then return end
     FH.healTarget = target
@@ -187,21 +196,14 @@ task.spawn(function()
     end
 end)
 
-local lastCooldownCheck, lastNoTargetDbg = 0, 0
+local lastNoTargetDbg = 0
 task.spawn(function()
     while true do
         task.wait(0.15)
         if not HealEv then continue end
         local wantsAuto = FH.on.autoHeal or FH.on.autoHealSelf
         if not wantsAuto or FH.healTarget then continue end
-
-        if not cooldownIsReady() then
-            if tick() - lastCooldownCheck > 0.5 then
-                lastCooldownCheck = tick()
-                pcall(function() HealEv:FireServer("RequestCooldownCheck") end)
-            end
-            continue
-        end
+        if not cooldownIsReady() then continue end
 
         local target = nil
         if FH.on.autoHealSelf then target = pickTarget(true) end
@@ -216,10 +218,9 @@ task.spawn(function()
 end)
 
 -- ========== I JUST HIT THE JACKPOOOOTTTTTT ==========
--- Does not need an injured target: picks the nearest non-Experiment player
--- (or yourself if no one else is around) and runs the real heal flow on
--- them regardless of their current health, respecting the real cooldown
--- between cycles so it never double-fires GiveSpeedBoost.
+-- No injured target needed: runs one full cycle on the nearest alive
+-- non-Experiment player (or on yourself), waits for the real cooldown to end
+-- (the server is asked every 0.5s), then does it again, over and over.
 local function pickJackpotTarget()
     local best, bestDist = nil, math.huge
     for _, p in ipairs(PL:GetPlayers()) do
@@ -244,7 +245,7 @@ end
 task.spawn(function()
     local lastDbg = 0
     while true do
-        task.wait(0.1)
+        task.wait(0.2)
         if not FH.on.jackpot or not HealEv then continue end
         if not cooldownIsReady() then continue end
         local target = pickJackpotTarget()
@@ -258,14 +259,9 @@ task.spawn(function()
         local ok1 = pcall(function() HealEv:FireServer("StartVisuals", target) end)
         local ok2 = pcall(function() HealEv:FireServer("HealTick", target) end)
         local ok3 = fireGiveSpeedBoost()
-        if not (ok1 and ok2 and ok3) then dbg("jackpot: a FireServer call threw an error") end
         pcall(function() HealEv:FireServer("StopVisuals") end)
-        dbg("jackpot: cycle sent on", target.Name, "- waiting for the real cooldown before the next one")
-        local waited = 0
-        while not cooldownIsReady() and waited < (COOLDOWN_SECS + 10) do
-            task.wait(0.25)
-            waited = waited + 0.25
-        end
+        if not (ok1 and ok2 and ok3) then dbg("jackpot: a FireServer call threw an error") end
+        dbg("jackpot: cycle sent on", target.Name)
     end
 end)
 
