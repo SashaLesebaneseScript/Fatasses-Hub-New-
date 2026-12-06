@@ -929,24 +929,11 @@ FH.panel = function()
     FH.oc.CanvasPosition = Vector2.new(0, 0)
 end
 
-local orb = new("Frame", {Name = "Toggle", Size = UDim2.new(0, 52, 0, 52), Position = UDim2.new(0, 14, 0, 120), BackgroundColor3 = C.bg_dark, BorderSizePixel = 0, ClipsDescendants = true}, sg)
-round(orb)
-local orbStroke = stroke(orb, WHITE, 2, 0.5)
-local orbScale = new("UIScale", {Scale = 1}, orb)
-
-local orbBg = new("ImageLabel", {
-    Size = UDim2.new(1.5, 0, 1.5, 0), Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5),
-    BackgroundTransparency = 1, Image = "rbxassetid://84563104414059", ScaleType = Enum.ScaleType.Fit
-}, orb)
-loopTween(orbBg, 7, {Rotation = 360}, Enum.EasingStyle.Linear, false)
-
-new("ImageLabel", {
-    Size = UDim2.new(0.8, 0, 0.8, 0), Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5),
-    BackgroundTransparency = 1, Image = "rbxassetid://76274088519904", ScaleType = Enum.ScaleType.Fit, ZIndex = 2
-}, orb)
+local orbHolder = new("Frame", {Name = "Toggle", Size = UDim2.new(0, 52, 0, 52), Position = UDim2.new(0, 14, 0, 120), BackgroundTransparency = 1, BorderSizePixel = 0}, sg)
+local orbScale = new("UIScale", {Scale = 1}, orbHolder)
 
 for k = 1, 2 do
-    local ringO = new("Frame", {Size = UDim2.new(0, 52, 0, 52), Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(.5, .5), BackgroundTransparency = 1, ZIndex = 3}, orb)
+    local ringO = new("Frame", {Size = UDim2.new(0, 52, 0, 52), Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(.5, .5), BackgroundTransparency = 1, ZIndex = 1}, orbHolder)
     round(ringO)
     local rs = stroke(ringO, C.accent, 2, 0.3)
     task.delay((k - 1) * 1, function()
@@ -957,13 +944,68 @@ for k = 1, 2 do
     end)
 end
 
-local lockBadge = new("Frame", {Size = UDim2.new(0, 20, 0, 20), Position = UDim2.new(1, -6, 0, -4), BackgroundColor3 = C.bg_dark, BorderSizePixel = 0, Visible = false, ZIndex = 5}, orb)
+local orb = new("CanvasGroup", {Name = "Face", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(58, 18, 78), BorderSizePixel = 0, ZIndex = 2}, orbHolder)
+round(orb)
+
+local rim = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 5}, orbHolder)
+round(rim)
+local orbStroke = stroke(rim, WHITE, 2, 0.5)
+
+local base = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 1}, orb)
+local baseGrad = grad(base, C.accent, C.accent3, 45)
+loopTween(baseGrad, 3, {Rotation = 405}, Enum.EasingStyle.Linear, false)
+local fallbackTxt = new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "FH", TextColor3 = WHITE, Font = Enum.Font.GothamBlack, TextSize = 20, ZIndex = 2}, orb)
+
+local orbBg = new("ImageLabel", {
+    Size = UDim2.new(1.34, 0, 1.34, 0), Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5),
+    BackgroundTransparency = 1, Image = "", ScaleType = Enum.ScaleType.Fit, ZIndex = 3
+}, orb)
+loopTween(orbBg, 7, {Rotation = 360}, Enum.EasingStyle.Linear, false)
+
+local orbLogo = new("ImageLabel", {
+    Size = UDim2.new(1.2, 0, 1.2, 0), Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5),
+    BackgroundTransparency = 1, Image = "", ScaleType = Enum.ScaleType.Fit, ZIndex = 4
+}, orb)
+
+local ORB_BG_ID, ORB_LOGO_ID = "84563104414059", "76274088519904"
+
+local function resolveImage(id)
+    local direct = "rbxassetid://" .. id
+    local ok, res = pcall(function()
+        local objs = game:GetObjects(direct)
+        local o = objs and objs[1]
+        if not o then return nil end
+        local tex
+        if o:IsA("Decal") or o:IsA("Texture") then
+            tex = o.Texture
+        elseif o:IsA("ImageLabel") or o:IsA("ImageButton") then
+            tex = o.Image
+        end
+        o:Destroy()
+        if tex and tex ~= "" then return tex end
+        return nil
+    end)
+    if ok and res then return res end
+    return direct
+end
+
+task.spawn(function()
+    orbBg.Image = resolveImage(ORB_BG_ID)
+    orbLogo.Image = resolveImage(ORB_LOGO_ID)
+    pcall(function() game:GetService("ContentProvider"):PreloadAsync({orbBg, orbLogo}) end)
+    if orbLogo.IsLoaded then
+        base.Visible = false
+        fallbackTxt.Visible = false
+    end
+end)
+
+local lockBadge = new("Frame", {Size = UDim2.new(0, 20, 0, 20), Position = UDim2.new(1, -6, 0, -4), BackgroundColor3 = C.bg_dark, BorderSizePixel = 0, Visible = false, ZIndex = 6}, orbHolder)
 round(lockBadge)
 stroke(lockBadge, C.accent, 1.5, 0)
-local shackle = new("Frame", {Size = UDim2.new(0, 7, 0, 7), Position = UDim2.new(0.5, -3.5, 0, 3), BackgroundTransparency = 1, ZIndex = 6}, lockBadge)
+local shackle = new("Frame", {Size = UDim2.new(0, 7, 0, 7), Position = UDim2.new(0.5, -3.5, 0, 3), BackgroundTransparency = 1, ZIndex = 7}, lockBadge)
 corner(shackle, 3)
 stroke(shackle, WHITE, 1.5, 0)
-local lockBody = new("Frame", {Size = UDim2.new(0, 10, 0, 7), Position = UDim2.new(0.5, -5, 0, 9), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 6}, lockBadge)
+local lockBody = new("Frame", {Size = UDim2.new(0, 10, 0, 7), Position = UDim2.new(0.5, -5, 0, 9), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 7}, lockBadge)
 corner(lockBody, 2)
 
 FH.setOrbLocked = function(v)
@@ -972,12 +1014,12 @@ FH.setOrbLocked = function(v)
     tween(orbStroke, 0.25, {Transparency = FH.lockOrb and 0 or 0.5, Thickness = FH.lockOrb and 3 or 2})
 end
 
-local obtn = new("TextButton", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 7}, orb)
+local obtn = new("TextButton", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 8}, orbHolder)
 
 local dragB, dStart, bStart, moved = false, nil, nil, false
 obtn.InputBegan:Connect(function(i)
     if isPress(i) then
-        dragB = true; moved = false; dStart = i.Position; bStart = orb.Position
+        dragB = true; moved = false; dStart = i.Position; bStart = orbHolder.Position
         tween(orbScale, 0.1, {Scale = 0.9})
     end
 end)
@@ -995,7 +1037,7 @@ FH.UI.InputChanged:Connect(function(i)
             local s = us.Scale > 0 and us.Scale or 1
             local cam = workspace.CurrentCamera
             local vp = cam and (cam.ViewportSize / s) or Vector2.new(800, 600)
-            orb.Position = UDim2.new(0, math.clamp(bStart.X.Offset + d.X / s, 0, vp.X - 52), 0, math.clamp(bStart.Y.Offset + d.Y / s, 0, vp.Y - 52))
+            orbHolder.Position = UDim2.new(0, math.clamp(bStart.X.Offset + d.X / s, 0, vp.X - 52), 0, math.clamp(bStart.Y.Offset + d.Y / s, 0, vp.Y - 52))
         end
     end
 end)
