@@ -4,6 +4,7 @@ local files = {
     "MainGUI",
     "ESP",
     "Scientist",
+    "AIScientist",
     "ClassA",
     "ClassS",
     "Experiment",
@@ -16,6 +17,7 @@ local MESSAGES = {
     MainGUI = {"Building the interface...", "Painting everything pink...", "Assembling the main window..."},
     ESP = {"Calibrating the radar...", "Teaching walls to be see-through...", "Polishing the highlights..."},
     Scientist = {"Reading lab reports...", "Warming up the generators...", "Sterilizing the tools..."},
+    AIScientist = {"Training survival instincts...", "Teaching the AI to run away...", "Calibrating the autopilot..."},
     ClassA = {"Stocking the medkits...", "Tuning the healing beams...", "Sharpening the bedside manner..."},
     ClassS = {"Aligning the crosshair...", "Loading the ammo...", "Calculating bullet drop..."},
     Experiment = {"Waking the Experiment...", "Checking the containment locks...", "Winding up the punch..."},
@@ -39,7 +41,6 @@ for i, file in ipairs(files) do
         getgenv().FH.lsText.Text = pickMessage(file)
     end
 
-    local startProgress = (i - 1) / totalFiles
     local endProgress = i / totalFiles
 
     local url = base .. file .. "?t=" .. tostring(math.floor(timestamp))
