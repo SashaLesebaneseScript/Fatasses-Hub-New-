@@ -1,5 +1,7 @@
 local FH = getgenv().FH
-if not FH or not FH.p1 or FH.p10 then return end
+if not FH or not FH.p1 then return end
+FH.p10 = false -- Esto fuerza a que el script se ejecute y actualice la pestaña
+
 local RS, PL, LP, RST = FH.RS, FH.PL, FH.LP, FH.RST
 local C = FH.C
 local PathfindingService = game:GetService("PathfindingService")
@@ -8,11 +10,11 @@ pcall(function() VIM = game:GetService("VirtualInputManager") end)
 local rng = Random.new()
 
 -- ========== Tuning ==========
-local FLEE_DIST = 75      -- start running when the Experiment is this close
-local FLEE_VISIBLE = 110  -- ...or this close while it can see you
-local HARD_DIST = 45      -- leave a task / sprint with a tiny stamina reserve
-local SAFE_DIST = 115     -- stop running once you are this far and out of sight
-local IDLE_KEEP = 130     -- when idle, keep at least this much distance
+local FLEE_DIST = 75
+local FLEE_VISIBLE = 110
+local HARD_DIST = 45
+local SAFE_DIST = 115
+local IDLE_KEEP = 130
 
 local function dbg(...)
     if getgenv().FH_DEBUG then print("[FH AI]", ...) end
@@ -49,8 +51,6 @@ local function alive()
     return h ~= nil and h.Health > 0
 end
 
--- The real Scientist Patient GUI has Frame > Catcher. Other classes only get
--- the "Not my job" warning GUI, which has no Frame.
 local function isScientist()
     local pg = LP:FindFirstChild("PlayerGui")
     local g = pg and pg:FindFirstChild("TaskGuiMap1")
@@ -162,8 +162,6 @@ local function setSprint(on)
 end
 
 -- ========== Stamina ==========
--- Reads "Stamina: 225 / 225" from the sprint UI, then the bar size, then the
--- character's Stam value. Returns 0..1, or nil if nothing could be read.
 local function readStamina()
     local pg = LP:FindFirstChild("PlayerGui")
     local sg = pg and pg:FindFirstChild("SprintGui")
@@ -203,7 +201,6 @@ local function timedSprint()
     return fb.on
 end
 
--- Hysteresis with a reserve, so stamina never gets near 0.
 local function wantSprint(emergency)
     local r = readStamina()
     if r == nil then return timedSprint() end
@@ -299,7 +296,6 @@ local function computeWaypoints(from, to)
     return nil
 end
 
--- Returns "arrived", "aborted", "timeout", "failed" or "nopath".
 local function walkTo(goal, opts)
     opts = opts or {}
     local my = session
@@ -375,7 +371,6 @@ local function walkTo(goal, opts)
             end
             if replan then break end
 
-            -- tiny human pause now and then
             if not opts.noPause and rng:NextNumber() < 0.04 then
                 setSprint(false)
                 task.wait(rng:NextNumber(0.15, 0.5))
@@ -439,8 +434,6 @@ local function triggerPrompt(prompt)
     return false
 end
 
--- Task stations are found through their "x/4" progress labels; the closest
--- ProximityPrompt around each label is the station's prompt.
 local function scanStations()
     local found = {}
     local list = workspace:GetDescendants()
