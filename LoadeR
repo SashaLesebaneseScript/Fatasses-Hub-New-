@@ -1,32 +1,21 @@
 local TweenService = game:GetService("TweenService")
 local base = "https://raw.githubusercontent.com/SashaLesebaneseScript/Fatasses-Hub-New-/main/"
 local files = {
-    "MainGUI",
-    "ESP",
-    "Scientist",
-    "AIScientist",
-    "ClassA",
-    "ClassS",
-    "Experiment",
-    "ExtraStuff",
-    "Halloween",
-    "Features",
-    "ChatBot",
-    "GlobalChat",
-    "Swearing",
-    "Utilities"
+    "MainGUI", "ESP", "Scientist", "AIScientist", "ClassA", "ClassS",
+    "Experiment", "ExtraStuff", "Halloween", "Utilities", "Features"
 }
 
 local MESSAGES = {
     MainGUI = {"Building the interface...", "Painting everything pink...", "Assembling the main window..."},
     ESP = {"Calibrating the radar...", "Teaching walls to be see-through...", "Polishing the highlights..."},
     Scientist = {"Reading lab reports...", "Warming up the generators...", "Sterilizing the tools..."},
-    AIScientist = {"Training survival instincts...", "Teaching the AI to run away...", "Calibrating the autopilot..."},
+    AIScientist = {"Teaching Sasha survival instincts...", "Calibrating the autopilot...", "Practicing running away..."},
     ClassA = {"Stocking the medkits...", "Tuning the healing beams...", "Sharpening the bedside manner..."},
     ClassS = {"Aligning the crosshair...", "Loading the ammo...", "Calculating bullet drop..."},
     Experiment = {"Waking the Experiment...", "Checking the containment locks...", "Winding up the punch..."},
     ExtraStuff = {"Stretching the stamina bar...", "Spinning up the playlist...", "Packing the privacy shield..."},
     Halloween = {"Counting the candies...", "Hanging the decorations...", "Carving a pumpkin..."},
+    Utilities = {"Tuning performance...", "Mixing new themes...", "Packing the toolbox..."},
     Features = {"Writing the manual...", "Indexing every feature...", "Folding the cheat sheet..."}
 }
 
