@@ -1,31 +1,31 @@
 local FH = getgenv().FH
-if not FH or not FH.p1 or not FH.filterText then return end
+if not FH or not FH.filterText then return end
 
-local aiTab = Instance.new("TextButton", FH.sb)
-aiTab.Size = UDim2.new(1, -10, 0, 36)
-aiTab.BackgroundColor3 = FH.C.bg_card
-aiTab.Text = "Sasha's Help"
-aiTab.TextColor3 = FH.C.text
-aiTab.Font = Enum.Font.GothamBold
-aiTab.TextScaled = true
-Instance.new("UICorner", aiTab).CornerRadius = UDim.new(0, 10)
-FH.animar(aiTab)
+-- BOTÓN FLOTANTE PARA SASHA
+local aiBtn = Instance.new("TextButton", FH.sg)
+aiBtn.Size = UDim2.new(0, 50, 0, 50)
+aiBtn.Position = UDim2.new(0, 20, 0.5, 60)
+aiBtn.BackgroundColor3 = FH.C.accent2
+aiBtn.Text = "🤖"
+aiBtn.TextScaled = true
+aiBtn.Font = Enum.Font.GothamBold
+Instance.new("UICorner", aiBtn).CornerRadius = UDim.new(1, 0)
 
-local aiFrame = Instance.new("Frame", FH.pn)
-aiFrame.Size = UDim2.new(1, -10, 1, -10)
-aiFrame.Position = UDim2.new(0, 5, 0, 5)
-aiFrame.BackgroundColor3 = FH.C.bg_dark
+-- VENTANA DE SASHA
+local aiFrame = Instance.new("Frame", FH.sg)
+aiFrame.Size = UDim2.new(0, 350, 0, 300)
+aiFrame.Position = UDim2.new(0, 80, 0.5, -150)
+aiFrame.BackgroundColor3 = FH.C.bg_panel
 aiFrame.Visible = false
 Instance.new("UICorner", aiFrame).CornerRadius = UDim.new(0, 12)
+Instance.new("UIStroke", aiFrame).Color = FH.C.accent2
 
 local aiScroll = Instance.new("ScrollingFrame", aiFrame)
 aiScroll.Size = UDim2.new(1, -10, 1, -50)
 aiScroll.Position = UDim2.new(0, 5, 0, 5)
 aiScroll.BackgroundTransparency = 1
 aiScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-local aiLayout = Instance.new("UIListLayout", aiScroll)
-aiLayout.Padding = UDim.new(0, 4)
-aiLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+Instance.new("UIListLayout", aiScroll).Padding = UDim.new(0, 4)
 
 local aiInput = Instance.new("TextBox", aiFrame)
 aiInput.Size = UDim2.new(1, -10, 0, 35)
@@ -37,86 +37,44 @@ aiInput.Font = Enum.Font.Gotham
 aiInput.TextScaled = true
 Instance.new("UICorner", aiInput).CornerRadius = UDim.new(0, 6)
 
-aiTab.MouseButton1Click:Connect(function()
-    for _, c in ipairs(FH.oc:GetChildren()) do if c:IsA("Frame") or c:IsA("TextButton") then c.Visible = false end end
-    aiFrame.Visible = true
-    if FH.tabs[FH.pestana] then FH.tabs[FH.pestana].S("dese") end
-    FH.pestana = "Sasha's Help"
+aiBtn.MouseButton1Click:Connect(function()
+    aiFrame.Visible = not aiFrame.Visible
 end)
 
-for _, t in ipairs(FH.sb:GetChildren()) do
-    if t:IsA("TextButton") and t ~= aiTab and t.Text ~= "Global Chat" then
-        t.MouseButton1Click:Connect(function()
-            aiFrame.Visible = false
-            for _, c in ipairs(FH.oc:GetChildren()) do if c:IsA("Frame") or c:IsA("TextButton") then c.Visible = true end end
-        end)
-    end
-end
-
+-- (Aquí pegas la base de datos de Sasha que te di en el mensaje anterior, 
+-- la que tiene las tablas ES, EN, PT con las respuestas de Neru, Sayori y el Script)
 local sashaDB = {
     ES = {
         {keys={"hola"}, text="Hola. Llegaste justo cuando estaba perfeccionando el arte de no hacer nada."},
-        {keys={"quien", "eres"}, text="Sasha. Sasha The Lesebanese. El apodo es mucho, lo sé, y aun así me queda corto."},
-        {keys={"quien", "creo", "hizo"}, text="Fui creada por SashaABigLesebanese. Él es el cerebro detrás de este Hub y de mis respuestas."},
-        {keys={"esp", "ver"}, text="Para usar el ESP, ve a la pestaña 'ESP' y activa los toggles de Tasks o Players. Te mostrará cajas y colores."},
-        {keys={"aimlock", "apuntar"}, text="El Aimlock está en 'Class S'. Solo funciona si mantienes presionado el botón de apuntar (F o L2) y apuntará al pecho del Experiment."},
-        {keys={"shoot", "disparar", "tiro"}, text="El Auto Shoot está en 'Class S' junto al Aimlock. Dispara automáticamente cuando tienes al Experiment en la mira."},
-        {keys={"kill", "all", "matar"}, text="El Kill All está en 'Experiment'. Te teletransporta al superviviente más cercano y le pega automáticamente hasta tumbarlo."},
-        {keys={"jackpot", "curar", "heal"}, text="La curación está en 'Class A'. El Jackpot hace un spam de curación rápido, pero cuidado con el servidor."},
-        {keys={"fps", "lag", "optimizar"}, text="Ve a 'Extra Stuff' y dale a 'FPS Boost'. Elimina partículas y sombras para que el juego corra más suave en celulares."},
-        {keys={"neru"}, text="Akita Neru. Mi razón para tener audífonos y para no dormir. Respétala."},
-        {keys={"sayori"}, text="Sayori. Presidenta del club de literatura. Mi niña. La de la sonrisa que engaña."},
-        {keys={"actualizar", "update"}, text="Si hay una nueva actualización, el script te avisará con una notificación. Solo reinicia o vuelve a ejecutar el Loader."},
-        {keys={"gracias"}, text="De nada. Ahora vuelve al juego antes de que el Experiment te encuentre."}
+        {keys={"esp", "ver"}, text="Para usar el ESP, ve a la pestaña 'ESP' y activa los toggles de Tasks o Players."},
+        {keys={"aimlock", "apuntar"}, text="El Aimlock está en 'Class S'. Solo funciona si mantienes presionado el botón de apuntar."},
+        {keys={"kill", "all", "matar"}, text="El Kill All está en 'Experiment'. Te teletransporta al superviviente más cercano."},
+        {keys={"neru"}, text="Akita Neru. Mi razón para tener audífonos y para no dormir."},
+        {keys={"sayori"}, text="Sayori. Presidenta del club de literatura. Mi niña."}
     },
     EN = {
         {keys={"hello", "hi"}, text="Hello. You arrived right when I was perfecting the art of doing nothing."},
-        {keys={"who", "are", "you"}, text="Sasha. Sasha The Lesebanese. The nickname is a lot, I know, and yet it falls short."},
-        {keys={"who", "made", "created"}, text="I was created by SashaABigLesebanese. He is the brain behind this Hub and my responses."},
-        {keys={"esp", "see"}, text="To use ESP, go to the 'ESP' tab and enable the Tasks or Players toggles. It will show boxes and colors."},
-        {keys={"aimlock", "aim"}, text="Aimlock is in 'Class S'. It only works if you hold the aim button (F or L2) and it will lock onto the Experiment's chest."},
-        {keys={"shoot", "fire"}, text="Auto Shoot is in 'Class S' next to Aimlock. It fires automatically when you have the Experiment in your sights."},
-        {keys={"kill", "all"}, text="Kill All is in 'Experiment'. It teleports you to the nearest survivor and punches them automatically."},
-        {keys={"jackpot", "heal", "cure"}, text="Healing is in 'Class A'. Jackpot spams healing very fast, but be careful with the server."},
-        {keys={"fps", "lag", "optimize"}, text="Go to 'Extra Stuff' and click 'FPS Boost'. It removes particles and shadows so the game runs smoother on mobile."},
-        {keys={"neru"}, text="Akita Neru. My reason for having headphones and not sleeping. Respect her."},
-        {keys={"sayori"}, text="Sayori. Literature club president. My girl. The one with the deceiving smile."},
-        {keys={"update"}, text="If there's a new update, the script will notify you. Just rejoin or re-execute the Loader."},
-        {keys={"thanks", "thank"}, text="You're welcome. Now go back to the game before the Experiment finds you."}
+        {keys={"esp", "see"}, text="To use ESP, go to the 'ESP' tab and enable the toggles."},
+        {keys={"aimlock"}, text="Aimlock is in 'Class S'. It only works if you hold the aim button."},
+        {keys={"neru"}, text="Akita Neru. My reason for having headphones and not sleeping."},
+        {keys={"sayori"}, text="Sayori. Literature club president. My girl."}
     },
     PT = {
         {keys={"ola", "oi"}, text="Olá. Você chegou bem quando eu estava aperfeiçoando a arte de não fazer nada."},
-        {keys={"quem", "e", "voce"}, text="Sasha. Sasha The Lesebanese. O apelido é muito, eu sei, e ainda assim fica curto."},
-        {keys={"quem", "criou", "fez"}, text="Eu fui criada por SashaABigLesebanese. Ele é o cérebro por trás deste Hub e das minhas respostas."},
-        {keys={"esp", "ver"}, text="Para usar o ESP, vá para a aba 'ESP' e ative os toggles de Tasks ou Players. Vai mostrar caixas e cores."},
-        {keys={"aimlock", "mirar"}, text="O Aimlock está em 'Class S'. Só funciona se você segurar o botão de mira (F ou L2) e vai travar no peito do Experiment."},
-        {keys={"shoot", "atirar"}, text="O Auto Shoot está em 'Class S' ao lado do Aimlock. Atira automaticamente quando você tem o Experiment na mira."},
-        {keys={"kill", "all", "matar"}, text="O Kill All está em 'Experiment'. Teletransporta você para o sobrevivente mais próximo e dá socos automaticamente."},
-        {keys={"jackpot", "curar", "heal"}, text="A cura está em 'Class A'. O Jackpot faz um spam de cura rápido, mas cuidado com o servidor."},
-        {keys={"fps", "lag", "otimizar"}, text="Vá para 'Extra Stuff' e clique em 'FPS Boost'. Remove partículas e sombras para o jogo rodar mais liso no celular."},
-        {keys={"neru"}, text="Akita Neru. Minha razão para ter fones de ouvido e não dormir. Respeite-a."},
-        {keys={"sayori"}, text="Sayori. Presidente do clube de literatura. Minha menina. A do sorriso enganoso."},
-        {keys={"atualizar", "update"}, text="Se houver uma nova atualização, o script vai te avisar. Apenas entre de novo ou re-execute o Loader."},
-        {keys={"obrigado", "obrigada"}, text="De nada. Agora volte para o jogo antes que o Experiment te encontre."}
+        {keys={"esp", "ver"}, text="Para usar o ESP, vá para a aba 'ESP' e ative os toggles."},
+        {keys={"aimlock"}, text="O Aimlock está em 'Class S'. Só funciona se você segurar o botão de mira."},
+        {keys={"neru"}, text="Akita Neru. Minha razão para ter fones de ouvido e não dormir."},
+        {keys={"sayori"}, text="Sayori. Presidente do clube de literatura. Minha menina."}
     }
 }
 
 local function getSashaResponse(input, lang)
     input = string.lower(input)
     local userWords = {}
-    for word in string.gmatch(input, "%a+") do
-        table.insert(userWords, word)
-    end
-
+    for word in string.gmatch(input, "%a+") do table.insert(userWords, word) end
     local currentLang = lang or "ES"
     local database = sashaDB[currentLang]
-    
-    local fallbacks = {
-        ES = "No estoy segura de qué quieres decir. Pregúntame sobre 'ESP', 'Aimlock', 'Kill All' o 'Neru'.",
-        EN = "I'm not sure what you mean. Ask me about 'ESP', 'Aimlock', 'Kill All' or 'Neru'.",
-        PT = "Não tenho certeza do que você quer dizer. Pergunte sobre 'ESP', 'Aimlock', 'Kill All' ou 'Neru'."
-    }
-
+    local fallbacks = {ES = "No entendí. Pregúntame sobre 'ESP', 'Aimlock' o 'Kill All'.", EN = "I didn't understand. Ask about 'ESP', 'Aimlock' or 'Kill All'.", PT = "Não entendi. Pergunte sobre 'ESP', 'Aimlock' ou 'Kill All'."}
     local bestResponse = fallbacks[currentLang]
     local highestScore = 0
 
@@ -130,13 +88,8 @@ local function getSashaResponse(input, lang)
                 end
             end
         end
-
-        if score > highestScore then
-            highestScore = score
-            bestResponse = entry.text
-        end
+        if score > highestScore then highestScore = score; bestResponse = entry.text end
     end
-
     return bestResponse
 end
 
@@ -157,9 +110,7 @@ aiInput.FocusLost:Connect(function(enterPressed)
     
     aiInput.Text = ""
     task.wait(0.4)
-
-    local currentLang = FH.selectedLang or "ES"
-    local response = getSashaResponse(question, currentLang)
+    local response = getSashaResponse(question, FH.selectedLang)
 
     local aMsg = Instance.new("TextLabel", aiScroll)
     aMsg.Size = UDim2.new(1, 0, 0, 22)
