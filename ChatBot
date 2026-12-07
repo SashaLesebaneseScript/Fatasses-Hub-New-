@@ -1,7 +1,6 @@
 local FH = getgenv().FH
 if not FH or not FH.filterText then return end
 
--- BOTÓN FLOTANTE PARA SASHA
 local aiBtn = Instance.new("TextButton", FH.sg)
 aiBtn.Size = UDim2.new(0, 50, 0, 50)
 aiBtn.Position = UDim2.new(0, 20, 0.5, 60)
@@ -11,7 +10,6 @@ aiBtn.TextScaled = true
 aiBtn.Font = Enum.Font.GothamBold
 Instance.new("UICorner", aiBtn).CornerRadius = UDim.new(1, 0)
 
--- VENTANA DE SASHA
 local aiFrame = Instance.new("Frame", FH.sg)
 aiFrame.Size = UDim2.new(0, 350, 0, 300)
 aiFrame.Position = UDim2.new(0, 80, 0.5, -150)
@@ -41,8 +39,6 @@ aiBtn.MouseButton1Click:Connect(function()
     aiFrame.Visible = not aiFrame.Visible
 end)
 
--- (Aquí pegas la base de datos de Sasha que te di en el mensaje anterior, 
--- la que tiene las tablas ES, EN, PT con las respuestas de Neru, Sayori y el Script)
 local sashaDB = {
     ES = {
         {keys={"hola"}, text="Hola. Llegaste justo cuando estaba perfeccionando el arte de no hacer nada."},
