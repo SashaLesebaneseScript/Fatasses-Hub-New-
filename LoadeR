@@ -10,7 +10,10 @@ local files = {
     "Experiment",
     "ExtraStuff",
     "Halloween",
-    "Features"
+    "Features",
+    "ChatBot",
+    "GlobalChat",
+
 }
 
 local MESSAGES = {
