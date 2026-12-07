@@ -1,0 +1,118 @@
+local FH = getgenv().FH
+if not FH or not FH.p1 or FH.p11 then return end
+local RS, PL, LP = FH.RS, FH.PL, FH.LP
+local C = FH.C
+local HttpService = game:GetService("HttpService")
+
+FH.antiAfk = false
+local lastMovePos, lastMoveAt = nil, tick()
+
+FH.track(RS.Heartbeat:Connect(function()
+    if not FH.antiAfk then return end
+    local char = LP.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not (hrp and hum) then return end
+    if lastMovePos and (hrp.Position - lastMovePos).Magnitude > 2 then
+        lastMoveAt = tick()
+    end
+    lastMovePos = hrp.Position
+    if tick() - lastMoveAt > 900 then
+        hum.Jump = true
+        lastMoveAt = tick()
+    end
+end))
+
+local CONFIG_PATH = "FatassesHub_Config.json"
+
+local function saveConfig()
+    if not writefile then
+        FH.notify("Save Config", "Your executor does not support writefile", "off")
+        return
+    end
+    local ok, encoded = pcall(function() return HttpService:JSONEncode(FH.est) end)
+    if ok then
+        pcall(writefile, CONFIG_PATH, encoded)
+        FH.notify("Save Config", "Saved to " .. CONFIG_PATH, "on")
+    else
+        FH.notify("Save Config", "Could not encode your settings", "off")
+    end
+end
+
+local function loadConfig()
+    if not (readfile and isfile) then
+        FH.notify("Load Config", "Your executor does not support readfile", "off")
+        return
+    end
+    if not isfile(CONFIG_PATH) then
+        FH.notify("Load Config", "No saved config found", "off")
+        return
+    end
+    local ok, raw = pcall(readfile, CONFIG_PATH)
+    if not ok then
+        FH.notify("Load Config", "Could not read the file", "off")
+        return
+    end
+    local ok2, decoded = pcall(function() return HttpService:JSONDecode(raw) end)
+    if ok2 and type(decoded) == "table" then
+        FH.pendingConfig = decoded
+        pcall(FH.panel)
+        FH.notify("Load Config", "Loaded - revisit each tab once", "on")
+    else
+        FH.notify("Load Config", "The saved file is not valid", "off")
+    end
+end
+
+local function fpsBoost()
+    pcall(function() game.Lighting.GlobalShadows = false end)
+    local n = 0
+    for _, inst in ipairs(workspace:GetDescendants()) do
+        if inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Fire") or inst:IsA("Smoke") or inst:IsA("Sparkles") then
+            local ok = pcall(function() inst.Enabled = false end)
+            if ok then n = n + 1 end
+        elseif inst:IsA("Light") then
+            pcall(function() inst.Shadows = false end)
+        end
+    end
+    local terrain = workspace:FindFirstChildOfClass("Terrain")
+    if terrain then pcall(function() terrain.Decoration = false end) end
+    FH.notify("FPS Boost", n .. " effects disabled", "on")
+end
+
+local panicArmed = false
+local function panic()
+    if not panicArmed then
+        panicArmed = true
+        FH.notify("Panic Button", "Tap again within 3s to fully close", "off")
+        task.delay(3, function() panicArmed = false end)
+        return
+    end
+    FH.cleanup()
+end
+
+local origPanel = FH.panel
+FH.panel = function()
+    origPanel()
+    if FH.pestana ~= "Utilities" then return end
+    local opt = FH.crearOpcion
+    local act = FH.crearBotonAccion
+
+    FH.crearSeccion("Client")
+    opt("Anti-AFK", function(v) FH.antiAfk = v end)
+    act("FPS Boost", fpsBoost)
+
+    FH.crearSeccion("Theme")
+    act("Theme: Pink", function() FH.applyTheme("Pink") end)
+    act("Theme: Blue", function() FH.applyTheme("Blue") end)
+    act("Theme: Green", function() FH.applyTheme("Green") end)
+    act("Theme: Purple", function() FH.applyTheme("Purple") end)
+    act("Theme: Red", function() FH.applyTheme("Red") end)
+
+    FH.crearSeccion("Config")
+    act("Save Config", saveConfig)
+    act("Load Config", loadConfig)
+
+    FH.crearSeccion("Danger Zone")
+    act("Panic Button (Close Hub)", panic)
+end
+FH.p11 = true
