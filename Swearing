@@ -1,0 +1,32 @@
+local FH = getgenv().FH
+if not FH or not FH.p1 then return end
+
+local badWords = {
+    "fuck", "shit", "bitch", "asshole", "cunt", "dick", "pussy", "whore", "slut", "fag", "nigger", "nigga", "retard", "bastard", "cock", "piss", "wanker", "twat", "bollocks", "motherfucker",
+    "puta", "puto", "mierda", "pendejo", "cabron", "cabrón", "idiota", "imbecil", "imbécil", "zorra", "perra", "culero", "marica", "maricón", "joto", "verga", "pito", "coño", "chupa", "mamada", "culo", "pedo", "estupido", "estúpido",
+    "caralho", "porra", "merda", "foder", "puta", "puto", "viado", "bicha", "corno", "cuzao", "cuzão", "piroca", "buceta", "xoxota", "idiota", "imbecil", "otario", "otário", "babaca"
+}
+
+FH.filterText = function(text)
+    local filtered = text
+    
+    for _, word in ipairs(badWords) do
+        local pattern = ""
+        for i = 1, #word do
+            local char = word:sub(i, i)
+            if char:match("%W") then char = "%" .. char end
+            pattern = pattern .. char
+            if i < #word then
+                pattern = pattern .. "[^%a]*"
+            end
+        end
+        
+        local safePattern = "%f[%a]" .. pattern .. "%f[%A]"
+        
+        filtered = filtered:gsub(safePattern, function(match)
+            return string.rep("#", #match)
+        end)
+    end
+    
+    return filtered
+end
