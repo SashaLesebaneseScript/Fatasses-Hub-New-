@@ -40,7 +40,6 @@ local function supabaseRequest(url, method, body)
     return nil
 end
 
--- BOTÓN FLOTANTE PARA EL CHAT
 local chatBtn = Instance.new("TextButton", FH.sg)
 chatBtn.Size = UDim2.new(0, 50, 0, 50)
 chatBtn.Position = UDim2.new(0, 20, 0.5, 0)
@@ -50,7 +49,6 @@ chatBtn.TextScaled = true
 chatBtn.Font = Enum.Font.GothamBold
 Instance.new("UICorner", chatBtn).CornerRadius = UDim.new(1, 0)
 
--- VENTANA DEL CHAT
 local chatFrame = Instance.new("Frame", FH.sg)
 chatFrame.Size = UDim2.new(0, 350, 0, 300)
 chatFrame.Position = UDim2.new(0, 80, 0.5, -150)
