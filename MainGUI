@@ -1,21 +1,3 @@
-local TABS = {"ESP", "Halloween", "Scientist", "AI Scientist", "Class A", "Class S", "Experiment", "Extra Stuff", "Features"}
-local TAB_DESC = {
-    ["ESP"] = "See tasks, players and lighting through walls",
-    ["Halloween"] = "Seasonal candy tools",
-    ["Scientist"] = "Task helpers and round tools",
-    ["AI Scientist"] = "Autopilot that plays Scientist rounds for you",
-    ["Class A"] = "Healing abilities and team support",
-    ["Class S"] = "Aiming and shooting assistance",
-    ["Experiment"] = "Killer-side combat tools",
-    ["Extra Stuff"] = "Movement, music and privacy",
-    ["Features"] = "A guide to every feature and how to use it"
-}
-local TAB_COLORS = {
-    Color3.fromRGB(255, 105, 180), Color3.fromRGB(255, 150, 60), Color3.fromRGB(110, 255, 150),
-    Color3.fromRGB(80, 230, 220), Color3.fromRGB(90, 170, 255), Color3.fromRGB(255, 80, 100),
-    Color3.fromRGB(180, 120, 255), Color3.fromRGB(255, 220, 90), Color3.fromRGB(240, 240, 255)
-}
-
 if getgenv().FH and getgenv().FH.p1 then return end
 local FH = getgenv().FH or {}
 getgenv().FH = FH
@@ -52,6 +34,14 @@ FH.C = {
 }
 FH.est = {}
 FH.on = {}
+
+FH.pendingConfig = nil
+pcall(function()
+    if isfile and readfile and isfile("FatassesHub_Config.json") then
+        local decoded = game:GetService("HttpService"):JSONDecode(readfile("FatassesHub_Config.json"))
+        if type(decoded) == "table" then FH.pendingConfig = decoded end
+    end
+end)
 
 pcall(function()
     local CoreGui = game:GetService("CoreGui")
@@ -271,6 +261,7 @@ local TIPS = {
     "Auto Tube (Legit) solves the tube puzzle for you",
     "Legit Console Minigame repeats the pattern for you",
     "Anti Stun keeps stuns from slowing you down",
+    "Sasha Autopilot can play Scientist rounds for you",
     "Every toggle pops up a small notification",
     "Tabs on the left, features on the right",
     "Take breaks and stretch your thumbs",
@@ -529,25 +520,23 @@ fr:GetPropertyChangedSignal("Visible"):Connect(function()
     end
 end)
 
--- ═══════════════════════════════════════════════════════════
--- BLOQUE 1: TABS actualizados (segunda declaración — funcional)
--- ═══════════════════════════════════════════════════════════
-local TABS = {"ESP", "Halloween", "Scientist", "AI Scientist", "Class A", "Class S", "Experiment", "Extra Stuff", "Features"}
+local TABS = {"ESP", "Halloween", "Scientist", "Sasha Autopilot", "Class A", "Class S", "Experiment", "Extra Stuff", "Utilities", "Features"}
 local TAB_DESC = {
     ["ESP"] = "See tasks, players and lighting through walls",
     ["Halloween"] = "Seasonal candy tools",
     ["Scientist"] = "Task helpers and round tools",
-    ["AI Scientist"] = "Autopilot that plays Scientist rounds for you",
+    ["Sasha Autopilot"] = "Sasha plays Scientist rounds for you automatically",
     ["Class A"] = "Healing abilities and team support",
     ["Class S"] = "Aiming and shooting assistance",
     ["Experiment"] = "Killer-side combat tools",
     ["Extra Stuff"] = "Movement, music and privacy",
+    ["Utilities"] = "Performance, themes, backups and more",
     ["Features"] = "A guide to every feature and how to use it"
 }
 local TAB_COLORS = {
     Color3.fromRGB(255, 105, 180), Color3.fromRGB(255, 150, 60), Color3.fromRGB(110, 255, 150),
     Color3.fromRGB(80, 230, 220), Color3.fromRGB(90, 170, 255), Color3.fromRGB(255, 80, 100),
-    Color3.fromRGB(180, 120, 255), Color3.fromRGB(255, 220, 90), Color3.fromRGB(240, 240, 255)
+    Color3.fromRGB(180, 120, 255), Color3.fromRGB(255, 220, 90), Color3.fromRGB(200, 200, 210), Color3.fromRGB(240, 240, 255)
 }
 
 local side = new("Frame", {Name = "Sidebar", Size = UDim2.new(0, 120, 1, -60), Position = UDim2.new(0, 8, 0, 52), BackgroundColor3 = C.bg_dark, BackgroundTransparency = 0.45, BorderSizePixel = 0}, fr)
@@ -562,7 +551,7 @@ FH.sb = sb
 
 local hl = new("Frame", {Size = UDim2.new(1, 0, 0, 32), Position = UDim2.new(0, 0, 0, 0), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 1}, sb)
 corner(hl, 10)
-grad(hl, C.accent, C.accent3, 0)
+local hlGrad = grad(hl, C.accent, C.accent3, 0)
 stroke(hl, WHITE, 1, 0.7)
 
 local prof = new("Frame", {Size = UDim2.new(1, -10, 0, 42), Position = UDim2.new(0, 5, 1, -47), BackgroundColor3 = C.bg_card, BackgroundTransparency = 0.3, BorderSizePixel = 0}, side)
@@ -740,8 +729,16 @@ FH.crearOpcion = function(nombre, cb)
     local knob = new("Frame", {Size = UDim2.new(0, 18, 0, 18), Position = UDim2.new(0, 3, 0.5, -9), BackgroundColor3 = C.text_sub, BorderSizePixel = 0}, sw)
     round(knob)
 
-    local es = FH.est[nombre] or false
+    local es
+    if FH.pendingConfig and FH.pendingConfig[nombre] ~= nil then
+        es = FH.pendingConfig[nombre] and true or false
+        FH.pendingConfig[nombre] = nil
+        if cb then pcall(cb, es) end
+    else
+        es = FH.est[nombre] or false
+    end
     if es then activeCount = activeCount + 1; refreshCount() end
+    FH.est[nombre] = es
 
     local function setV(on, animated)
         local t = animated and 0.25 or 0
@@ -966,60 +963,16 @@ for k = 1, 2 do
     end)
 end
 
-local orb = new("CanvasGroup", {Name = "Face", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(58, 18, 78), BorderSizePixel = 0, ZIndex = 2}, orbHolder)
+local orb = new("CanvasGroup", {Name = "Face", Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 2}, orbHolder)
 round(orb)
 
 local rim = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 5}, orbHolder)
 round(rim)
 local orbStroke = stroke(rim, WHITE, 2, 0.5)
 
-local base = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 1}, orb)
-local baseGrad = grad(base, C.accent, C.accent3, 45)
-loopTween(baseGrad, 3, {Rotation = 405}, Enum.EasingStyle.Linear, false)
-local fallbackTxt = new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "FH", TextColor3 = WHITE, Font = Enum.Font.GothamBlack, TextSize = 20, ZIndex = 2}, orb)
-
-local orbBg = new("ImageLabel", {
-    Size = UDim2.new(1.34, 0, 1.34, 0), Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5),
-    BackgroundTransparency = 1, Image = "", ScaleType = Enum.ScaleType.Fit, ZIndex = 3
-}, orb)
-loopTween(orbBg, 7, {Rotation = 360}, Enum.EasingStyle.Linear, false)
-
-local orbLogo = new("ImageLabel", {
-    Size = UDim2.new(1.2, 0, 1.2, 0), Position = UDim2.new(0.5, 0, 0.5, 0), AnchorPoint = Vector2.new(0.5, 0.5),
-    BackgroundTransparency = 1, Image = "", ScaleType = Enum.ScaleType.Fit, ZIndex = 4
-}, orb)
-
-local ORB_BG_ID, ORB_LOGO_ID = "84563104414059", "76274088519904"
-
-local function resolveImage(id)
-    local direct = "rbxassetid://" .. id
-    local ok, res = pcall(function()
-        local objs = game:GetObjects(direct)
-        local o = objs and objs[1]
-        if not o then return nil end
-        local tex
-        if o:IsA("Decal") or o:IsA("Texture") then
-            tex = o.Texture
-        elseif o:IsA("ImageLabel") or o:IsA("ImageButton") then
-            tex = o.Image
-        end
-        o:Destroy()
-        if tex and tex ~= "" then return tex end
-        return nil
-    end)
-    if ok and res then return res end
-    return direct
-end
-
-task.spawn(function()
-    orbBg.Image = resolveImage(ORB_BG_ID)
-    orbLogo.Image = resolveImage(ORB_LOGO_ID)
-    pcall(function() game:GetService("ContentProvider"):PreloadAsync({orbBg, orbLogo}) end)
-    if orbLogo.IsLoaded then
-        base.Visible = false
-        fallbackTxt.Visible = false
-    end
-end)
+local orbGrad = grad(orb, C.accent, C.accent3, 45)
+loopTween(orbGrad, 3, {Rotation = 405}, Enum.EasingStyle.Linear, false)
+local orbTxt = new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "FH", TextColor3 = WHITE, Font = Enum.Font.GothamBlack, TextSize = 20, ZIndex = 2}, orb)
 
 local lockBadge = new("Frame", {Size = UDim2.new(0, 20, 0, 20), Position = UDim2.new(1, -6, 0, -4), BackgroundColor3 = C.bg_dark, BorderSizePixel = 0, Visible = false, ZIndex = 6}, orbHolder)
 round(lockBadge)
@@ -1068,6 +1021,69 @@ obtn.MouseButton1Click:Connect(function()
     FH.sfx("button", 1, 1.2)
     setOpen(not fr.Visible)
 end)
+
+local wmGui = new("ScreenGui", {Name = "FH_Watermark", IgnoreGuiInset = true, DisplayOrder = 1000, ResetOnSpawn = false}, parent)
+FH.watermarkGui = wmGui
+local wmLabel = new("TextLabel", {
+    Size = UDim2.new(0, 460, 0, 18), Position = UDim2.new(1, -8, 1, -8), AnchorPoint = Vector2.new(1, 1),
+    BackgroundTransparency = 1, Text = "Fatasses Hub | YouTube: SashaABigLesebanese | Server: ...",
+    TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.4, Font = Enum.Font.GothamBold, TextSize = 12,
+    TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Bottom
+}, wmGui)
+wmLabel.Active = false
+
+task.spawn(function()
+    local region = "Unknown"
+    local ok, res = pcall(function() return game:HttpGet("http://ip-api.com/json/") end)
+    if ok and res then
+        local ok2, data = pcall(function() return game:GetService("HttpService"):JSONDecode(res) end)
+        if ok2 and data and data.regionName then region = data.regionName end
+    end
+    if wmLabel.Parent then
+        wmLabel.Text = "Fatasses Hub | YouTube: SashaABigLesebanese | Server: " .. region
+    end
+end)
+
+FH.connections = FH.connections or {}
+FH.track = function(conn)
+    table.insert(FH.connections, conn)
+    return conn
+end
+
+FH.cleanup = function()
+    FH.aiScientist = false
+    FH.sashaAutoActivate = false
+    for k in pairs(FH.on) do FH.on[k] = false end
+    for _, conn in ipairs(FH.connections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    FH.connections = {}
+    if FH.watermarkGui then pcall(function() FH.watermarkGui:Destroy() end) end
+    if FH.sg then pcall(function() FH.sg:Destroy() end) end
+    if FH.ls then pcall(function() FH.ls:Destroy() end) end
+    getgenv().FH = nil
+end
+
+FH.themeGrads = {title = tlGrad, header = hLineGrad, border = frStrokeGrad, tab = hlGrad, orb = orbGrad}
+FH.THEMES = {
+    Pink = {accent = Color3.fromRGB(255, 105, 180), accent3 = Color3.fromRGB(150, 110, 255)},
+    Blue = {accent = Color3.fromRGB(70, 150, 255), accent3 = Color3.fromRGB(90, 220, 255)},
+    Green = {accent = Color3.fromRGB(80, 230, 140), accent3 = Color3.fromRGB(60, 200, 255)},
+    Purple = {accent = Color3.fromRGB(175, 100, 255), accent3 = Color3.fromRGB(255, 110, 220)},
+    Red = {accent = Color3.fromRGB(255, 90, 90), accent3 = Color3.fromRGB(255, 170, 60)},
+}
+FH.applyTheme = function(name)
+    local t = FH.THEMES[name]
+    if not t then return end
+    C.accent, C.accent3 = t.accent, t.accent3
+    C.accent4 = t.accent:Lerp(Color3.new(1, 1, 1), 0.35)
+    C.border = t.accent:Lerp(Color3.new(1, 1, 1), 0.3)
+    for _, g in pairs(FH.themeGrads) do
+        if g and g.Parent then g.Color = ColorSequence.new(t.accent, t.accent3) end
+    end
+    if FH.panel then pcall(FH.panel) end
+    if FH.notify then FH.notify("Theme", name .. " applied", "info") end
+end
 
 FH.panel()
 FH.p1 = true
