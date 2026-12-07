@@ -25,7 +25,7 @@ local badWords = {
     "gonorrea", "carechimba", "careverga", "caremondá", "ojete", "naco", "pinche",
     "cabronazo", "golfa", "ramera", "furcia", "guarra", "zorrón", "pelandusca",
     "pagafantas", "calzonazos", "mandilón", "sapo", "soplón", "chismoso", "metomentodo",
-    "entrometido", "payaso", "bufón", "mamarrachо", "esperpento", "adefesio",
+    "entrometido", "payaso", "bufón", "mamarracho", "esperpento", "adefesio",
     "espantapájaros", "mierdecilla", "don nadie", "muerto de hambre", "pelagatos",
     "piojoso", "rata", "cucaracha", "sanguijuela", "chupasangre", "parásito", "gorrón",
     "aprovechado", "caradura", "sinvergüenza", "descarado", "fresco", "borde", "amargado",
@@ -49,7 +49,6 @@ local badWords = {
 
 FH.filterText = function(text)
     local filtered = text
-    
     for _, word in ipairs(badWords) do
         local pattern = ""
         for i = 1, #word do
@@ -60,13 +59,10 @@ FH.filterText = function(text)
                 pattern = pattern .. "[^%a]*"
             end
         end
-        
         local safePattern = "%f[%a]" .. pattern .. "%f[%A]"
-        
         filtered = filtered:gsub(safePattern, function(match)
             return string.rep("#", #match)
         end)
     end
-    
     return filtered
 end
