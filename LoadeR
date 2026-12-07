@@ -13,7 +13,8 @@ local files = {
     "Features",
     "ChatBot",
     "GlobalChat",
-
+    "Swearing",
+    "Utilities"
 }
 
 local MESSAGES = {
