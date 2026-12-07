@@ -13,13 +13,13 @@ FH.on.autoHealSelf = false
 FH.on.jackpot = false
 FH.healTarget = nil
 
-local SELECT_RANGE = 22  -- matches the real script's "too far" check when picking a target
-local SUSTAIN_RANGE = 20 -- matches the real script's "interrupted" check while already healing
+local SELECT_RANGE = 22
+local SUSTAIN_RANGE = 20
 local HEAL_WATCHDOG_SECS = 25
-local COOLDOWN_SECS = 30 -- the ability's own cooldown length, used as a local fallback
+local COOLDOWN_SECS = 30
 
 local HealEv = nil
-local cooldownLockedUntil = 0 -- tick() timestamp until which the ability is on cooldown
+local cooldownLockedUntil = 0
 
 local function markCooldownStarted()
     cooldownLockedUntil = tick() + COOLDOWN_SECS
@@ -54,8 +54,6 @@ task.spawn(function()
     end
 end)
 
--- The server only reports the cooldown when asked, exactly like the real
--- script does every 0.5s. Without this the cooldown never gets refreshed.
 task.spawn(function()
     while true do
         task.wait(0.5)
@@ -117,6 +115,20 @@ local function pickTarget(selfOnly)
     end
     return best
 end
+
+local function getCooldownLabel()
+    local pg = LP:FindFirstChild("PlayerGui")
+    local gui = pg and pg:FindFirstChild("HealingGui")
+    local btn = gui and gui:FindFirstChild("HealingButton")
+    return btn and btn:FindFirstChild("CooldownText")
+end
+
+FH.track(RS.Heartbeat:Connect(function()
+    if cooldownLockedUntil <= tick() then return end
+    local label = getCooldownLabel()
+    if not label then return end
+    label.Text = tostring(math.max(0, math.ceil(cooldownLockedUntil - tick())))
+end))
 
 local healStartedAt = nil
 
@@ -217,10 +229,6 @@ task.spawn(function()
     end
 end)
 
--- ========== I JUST HIT THE JACKPOOOOTTTTTT ==========
--- No injured target needed: runs one full cycle on the nearest alive
--- non-Experiment player (or on yourself), waits for the real cooldown to end
--- (the server is asked every 0.5s), then does it again, over and over.
 local function pickJackpotTarget()
     local best, bestDist = nil, math.huge
     for _, p in ipairs(PL:GetPlayers()) do
@@ -242,28 +250,14 @@ local function pickJackpotTarget()
     return nil
 end
 
-task.spawn(function()
-    local lastDbg = 0
-    while true do
-        task.wait(0.2)
-        if not FH.on.jackpot or not HealEv then continue end
-        if not cooldownIsReady() then continue end
-        local target = pickJackpotTarget()
-        if not target then
-            if tick() - lastDbg > 3 then
-                lastDbg = tick()
-                dbg("jackpot: need at least one alive player nearby (or yourself) who isn't the Experiment")
-            end
-            continue
-        end
-        local ok1 = pcall(function() HealEv:FireServer("StartVisuals", target) end)
-        local ok2 = pcall(function() HealEv:FireServer("HealTick", target) end)
-        local ok3 = fireGiveSpeedBoost()
-        pcall(function() HealEv:FireServer("StopVisuals") end)
-        if not (ok1 and ok2 and ok3) then dbg("jackpot: a FireServer call threw an error") end
-        dbg("jackpot: cycle sent on", target.Name)
-    end
-end)
+if FH.jackpotConn then FH.jackpotConn:Disconnect() end
+FH.jackpotConn = FH.track(RS.Heartbeat:Connect(function()
+    if not FH.on.jackpot or not HealEv then return end
+    local target = pickJackpotTarget()
+    if not target then return end
+    pcall(function() HealEv:FireServer("HealTick", target) end)
+    pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
+end))
 
 local origPanel = FH.panel
 FH.panel = function()
