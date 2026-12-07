@@ -1,0 +1,185 @@
+local FH = getgenv().FH
+if not FH or not FH.p1 or not FH.filterText then return end
+
+FH.chatAlias = nil
+FH.selectedLang = "ES"
+
+local SUPABASE_URL = "https://rseqjnkooqcsnfnjpezp.supabase.co/rest/v1/chat"
+local SUPABASE_KEY = "sb_publishable_v7WjTNsstUaEVIdjGuMQ8A_XEqxMNUU"
+
+local trans = {
+    ES = { placeholder = "Escribe un mensaje...", send = "Enviar", aliasError = "El alias es muy parecido a tu nombre." },
+    EN = { placeholder = "Type a message...", send = "Send", aliasError = "Alias is too similar to your name." },
+    PT = { placeholder = "Digite uma mensagem...", send = "Enviar", aliasError = "O alias é muito parecido com o seu nome." }
+}
+
+local function levenshtein(s1, s2)
+    local s1, s2 = string.lower(s1), string.lower(s2)
+    if #s1 < #s2 then return levenshtein(s2, s1) end
+    if #s2 == 0 then return #s1 end
+    local previous_row = {}
+    for i = 1, #s2 + 1 do previous_row[i] = i - 1 end
+    for i = 1, #s1 do
+        local current_row = {i}
+        for j = 1, #s2 do
+            local insertions = previous_row[j + 1] + 1
+            local deletions = current_row[j] + 1
+            local substitutions = previous_row[j] + (s1:sub(i,i) == s2:sub(j,j) and 0 or 1)
+            current_row[j + 1] = math.min(insertions, deletions, substitutions)
+        end
+        previous_row = current_row
+    end
+    return previous_row[#s2 + 1]
+end
+
+local function supabaseRequest(url, method, body)
+    local req = syn and syn.request or request or http_request
+    if not req then return nil end
+    local ok, res = pcall(function()
+        return req({
+            Url = url,
+            Method = method,
+            Headers = {
+                ["apikey"] = SUPABASE_KEY,
+                ["Authorization"] = "Bearer " .. SUPABASE_KEY,
+                ["Content-Type"] = "application/json"
+            },
+            Body = body
+        })
+    end)
+    if ok then return res end
+    return nil
+end
+
+local chatTab = Instance.new("TextButton", FH.sb)
+chatTab.Size = UDim2.new(1, -10, 0, 36)
+chatTab.BackgroundColor3 = FH.C.bg_card
+chatTab.Text = "Global Chat"
+chatTab.TextColor3 = FH.C.text
+chatTab.Font = Enum.Font.GothamBold
+chatTab.TextScaled = true
+Instance.new("UICorner", chatTab).CornerRadius = UDim.new(0, 10)
+FH.animar(chatTab)
+
+local chatFrame = Instance.new("Frame", FH.pn)
+chatFrame.Size = UDim2.new(1, -10, 1, -10)
+chatFrame.Position = UDim2.new(0, 5, 0, 5)
+chatFrame.BackgroundColor3 = FH.C.bg_dark
+chatFrame.Visible = false
+Instance.new("UICorner", chatFrame).CornerRadius = UDim.new(0, 12)
+
+local chatScroll = Instance.new("ScrollingFrame", chatFrame)
+chatScroll.Size = UDim2.new(1, -10, 1, -90)
+chatScroll.Position = UDim2.new(0, 5, 0, 5)
+chatScroll.BackgroundTransparency = 1
+chatScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+local chatLayout = Instance.new("UIListLayout", chatScroll)
+chatLayout.Padding = UDim.new(0, 4)
+chatLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+
+local langBtn = Instance.new("TextButton", chatFrame)
+langBtn.Size = UDim2.new(0, 40, 0, 30)
+langBtn.Position = UDim2.new(1, -45, 1, -35)
+langBtn.BackgroundColor3 = FH.C.accent2
+langBtn.Text = "ES"
+langBtn.TextColor3 = Color3.new(1,1,1)
+langBtn.Font = Enum.Font.GothamBold
+Instance.new("UICorner", langBtn).CornerRadius = UDim.new(0, 6)
+
+local chatInput = Instance.new("TextBox", chatFrame)
+chatInput.Size = UDim2.new(1, -95, 0, 30)
+chatInput.Position = UDim2.new(0, 5, 1, -35)
+chatInput.BackgroundColor3 = FH.C.bg_card
+chatInput.PlaceholderText = trans.ES.placeholder
+chatInput.TextColor3 = Color3.new(1,1,1)
+chatInput.Font = Enum.Font.Gotham
+chatInput.TextScaled = true
+Instance.new("UICorner", chatInput).CornerRadius = UDim.new(0, 6)
+
+local sendBtn = Instance.new("TextButton", chatFrame)
+sendBtn.Size = UDim2.new(0, 45, 0, 30)
+sendBtn.Position = UDim2.new(1, -90, 1, -35)
+sendBtn.BackgroundColor3 = FH.C.accent
+sendBtn.Text = trans.ES.send
+sendBtn.TextColor3 = Color3.new(1,1,1)
+sendBtn.Font = Enum.Font.GothamBold
+Instance.new("UICorner", sendBtn).CornerRadius = UDim.new(0, 6)
+
+chatTab.MouseButton1Click:Connect(function()
+    for _, c in ipairs(FH.oc:GetChildren()) do if c:IsA("Frame") or c:IsA("TextButton") then c.Visible = false end end
+    chatFrame.Visible = true
+    if FH.tabs[FH.pestana] then FH.tabs[FH.pestana].S("dese") end
+    FH.pestana = "Global Chat"
+end)
+
+for _, t in ipairs(FH.sb:GetChildren()) do
+    if t:IsA("TextButton") and t ~= chatTab then
+        t.MouseButton1Click:Connect(function()
+            chatFrame.Visible = false
+            for _, c in ipairs(FH.oc:GetChildren()) do if c:IsA("Frame") or c:IsA("TextButton") then c.Visible = true end end
+        end)
+    end
+end
+
+langBtn.MouseButton1Click:Connect(function()
+    if FH.selectedLang == "ES" then FH.selectedLang = "EN"
+    elseif FH.selectedLang == "EN" then FH.selectedLang = "PT"
+    else FH.selectedLang = "ES" end
+    langBtn.Text = FH.selectedLang
+    chatInput.PlaceholderText = trans[FH.selectedLang].placeholder
+    sendBtn.Text = trans[FH.selectedLang].send
+end)
+
+local function loadMessages()
+    local res = supabaseRequest(SUPABASE_URL .. "?select=*&order=created_at.desc&limit=20", "GET", nil)
+    if res and res.StatusCode == 200 then
+        local data = game:GetService("HttpService"):JSONDecode(res.Body)
+        for _, child in ipairs(chatScroll:GetChildren()) do if child:IsA("TextLabel") then child:Destroy() end end
+        for i = #data, 1, -1 do
+            local msg = Instance.new("TextLabel", chatScroll)
+            msg.Size = UDim2.new(1, 0, 0, 22)
+            msg.BackgroundTransparency = 1
+            msg.RichText = true
+            msg.Text = '<font color="#FF69B4">[' .. data[i].user_name .. ']:</font> ' .. data[i].message
+            msg.TextColor3 = FH.C.text
+            msg.TextXAlignment = Enum.TextXAlignment.Left
+            msg.Font = Enum.Font.Gotham
+            msg.TextScaled = true
+        end
+        task.wait(0.1)
+        chatScroll.CanvasPosition = Vector2.new(0, chatScroll.AbsoluteCanvasSize.Y)
+    end
+end
+
+sendBtn.MouseButton1Click:Connect(function()
+    local text = chatInput.Text
+    if text == "" then return end
+    
+    if not FH.chatAlias then
+        if levenshtein(text, FH.LP.Name) < 4 then
+            chatInput.Text = ""
+            chatInput.PlaceholderText = trans[FH.selectedLang].aliasError
+            task.wait(3)
+            chatInput.PlaceholderText = trans[FH.selectedLang].placeholder
+            return
+        else
+            FH.chatAlias = text
+            chatInput.Text = ""
+            chatInput.PlaceholderText = trans[FH.selectedLang].placeholder
+            return
+        end
+    end
+
+    local cleanText = FH.filterText(text)
+    local body = game:GetService("HttpService"):JSONEncode({ user_name = FH.chatAlias, message = cleanText })
+    supabaseRequest(SUPABASE_URL, "POST", body)
+    chatInput.Text = ""
+    loadMessages()
+end)
+
+task.spawn(function()
+    while chatFrame.Parent do
+        task.wait(3)
+        if chatFrame.Visible then loadMessages() end
+    end
+end)
