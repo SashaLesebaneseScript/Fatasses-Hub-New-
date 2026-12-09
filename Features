@@ -1,237 +1,1014 @@
 local FH = getgenv().FH
-if not FH or not FH.p1 then return end
-local K = FH.UIKit
-if not K then return end
+if not FH or not FH.p1 or FH.p10 then return end
+local RS, PL, LP, RST = FH.RS, FH.PL, FH.LP, FH.RST
 local C = FH.C
-local RS = FH.RS
-local TextService = game:GetService("TextService")
-local new, corner, round, stroke, tween, entrance = K.new, K.corner, K.round, K.stroke, K.tween, K.entrance
+local PathfindingService = game:GetService("PathfindingService")
+local VIM = nil
+pcall(function() VIM = game:GetService("VirtualInputManager") end)
+local rng = Random.new()
 
-local DATA = {
-    {cat = "General", color = Color3.fromRGB(240, 240, 255), items = {
-        {name = "FH Button", desc = "The round button that opens and closes the menu.", use = "Tap it to toggle the menu. Drag it to move it anywhere on the screen."},
-        {name = "Move Window", desc = "Reposition the whole menu.", use = "Press and drag the header bar at the top of the window."},
-        {name = "Search Bar", desc = "Filters the features of the current tab as you type.", use = "Tap the bar and type part of a feature name. Clear the text to see everything again."},
-        {name = "Hotkey", desc = "Keyboard shortcut for the menu.", use = "Press RightShift to open or close the menu (PC only)."},
-        {name = "Notifications", desc = "Small pop-ups that confirm what you just toggled.", use = "They appear automatically in the top right corner."},
-        {name = "Locked Features", desc = "Some features refuse to turn on when their requirement is not met. The card flashes red and a notification tells you why.", use = "Read the notification, meet the requirement (for example, being the Experiment) and try again."},
-    }},
-    {cat = "ESP", color = Color3.fromRGB(255, 105, 180), items = {
-        {name = "ESP Tasks", desc = "Highlights every task station through walls and labels it Patient, Tube or Panel, with its progress, for example 2/4. Finished tasks turn green.", use = "Turn it on at the start of a round. Pink objects still need work, green ones are done."},
-        {name = "ESP Players", desc = "Outlines other players through walls. The Experiment is red, survivors within 600 studs of the Experiment are green and show their health, everyone else is gray.", use = "Enable it to track the Experiment and see which survivors are in danger."},
-        {name = "Full Bright", desc = "Brightens the map and removes fog without blinding you. Turning it off restores your original lighting exactly as it was.", use = "Toggle on for dark areas and off to go back to normal."},
-    }},
-    {cat = "Halloween", color = Color3.fromRGB(255, 150, 60), items = {
-        {name = "ESP Candies", desc = "Highlights every Candy on the map and labels it.", use = "Turn it on and follow the pink glow to find them."},
-        {name = "Get all Candies", desc = "Teleports you to the nearest Candy again and again until none are left.", use = "Turn it on, stay still, and turn it off when you have enough. Avoid using it when the Experiment is close."},
-    }},
-    {cat = "Scientist", color = Color3.fromRGB(110, 255, 150), items = {
-        {name = "Auto Catcher (Legit)", desc = "Plays the Patient catcher minigame for you without missing and without turning red. The catcher moves like a real hand: a different reaction time for every note, smooth speed-ups and slow-downs, small overshoots that get corrected, and a natural drift while it waits. Timings change from note to note and slowly over time.", use = "Turn it on and open a Patient task; you don't need to hold anything. It cannot run together with Insta Patient."},
-        {name = "Insta Patient", desc = "Completes the Patient task the moment its window appears by sending the completion straight to the server. Each use adds one step of progress to that task.", use = "Turn it on and open a Patient task. It finishes right away. It cannot run together with Auto Catcher (Legit)."},
-        {name = "Auto Tube (Legit)", desc = "Solves the tube puzzle like a person: it takes a moment to think, follows the path from the start, clicks at uneven speeds (slower when the next pipe is far away), hesitates now and then, and sometimes over-rotates a pipe and fixes it. It also turns broken pipes away and checks every click first, so it never connects to a broken pipe, not even for a moment.", use = "Turn it on, open a Tube task and let it work. It takes several seconds on purpose. It cannot run together with Insta Tube."},
-        {name = "Insta Tube", desc = "Completes the Tube task the moment its window appears by sending the completion straight to the server. Each use adds one step of progress to that task.", use = "Turn it on and open a Tube task. It finishes right away. It cannot run together with Auto Tube (Legit)."},
-        {name = "Insta Complete Console Minigame", desc = "Completes the Console minigame (the frequency pattern game) the moment its window appears by sending the completion straight to the server. That console gains one step of progress.", use = "Turn it on and open any console task. It finishes right away. It cannot run together with Legit Console Minigame, so turn that one off first."},
-        {name = "Legit Console Minigame", desc = "Plays the Console minigame like a human. It watches the pattern, pauses before starting as if remembering it, then repeats it at an uneven pace: farther nodes take longer and it hesitates now and then. Works on all 3 stages.", use = "Turn it on, open a console task and let it play. It cannot run together with Insta Complete Console Minigame."},
-        {name = "Insta Complete All Classes", desc = "Completes any task the instant you open it, no matter your class. Class A, Class S and the Experiment normally get a 'Not my job' warning instead of the real minigame, but this sends the completion straight to the server anyway, bypassing that warning entirely.", use = "Turn it on before interacting with any task station. It overrides every other task toggle while active."},
-        {name = "End Round", desc = "Keeps the round timer stuck at 4, which makes the round infinite while it stays on.", use = "Leave it on to stay in an endless round. You must turn it off if you want the timer to keep going and the round to end normally."},
-        {name = "Anti Broken Tube", desc = "Removes the broken-pipe markers in the Tube task so every pipe can be used.", use = "Enable it before opening the Tube task, ideally together with Auto Tube (Legit)."},
-    }},
-    {cat = "AI Scientist", color = Color3.fromRGB(80, 230, 220), items = {
-        {name = "AI Play Scientist", desc = "An autopilot that plays the round as a Scientist for you. It walks to unfinished task stations, starts them and lets the legit minigame helpers play, runs away from the Experiment (and leaves a task if it gets too close), and sprints only while it has stamina to spare so it never runs dry. It acts like a person: random pauses, slightly uneven paths and varied reaction times. While it is on it forces Auto Catcher (Legit), Auto Tube (Legit) and Legit Console Minigame on, and switches every Insta toggle off. Turning it off switches those three off again.", use = "Be a Scientist, turn it on and watch the Autopilot Status card. It refuses to start for other classes and pauses if you are not a Scientist. It cannot guarantee survival, so keep an eye on it."},
-    }},
-    {cat = "Class A", color = Color3.fromRGB(90, 170, 255), items = {
-        {name = "Auto Heal", desc = "Automatically finds the nearest injured teammate within range, never the Experiment, and heals them the same way the real ability does: visuals, then heal ticks every second until they're topped off, finishing with the speed boost.", use = "Toggle on and keep playing; it finds and heals injured players on its own, one at a time."},
-        {name = "Auto Heal Self", desc = "Continuously heals you the same way, automatically.", use = "Toggle on to keep your own health topped off whenever you're hurt."},
-        {name = "I JUST HIT THE JACKPOOOOTTTTTT", desc = "Runs the real heal cycle on the nearest alive player who isn't the Experiment (or yourself if no one else is around), regardless of their current health. That earns you XP, money and the speed boost without needing anyone to actually be hurt. It waits out the real 30-second cooldown between cycles, just like a normal heal.", use = "Just leave it on and farm near any teammate, hurt or not. Use it far away from everyone: it is very noisy and easy to detect."},
-    }},
-    {cat = "Class S", color = Color3.fromRGB(255, 80, 100), items = {
-        {name = "Aimlock", desc = "While you are aiming, your camera locks onto the Experiment with ping-based prediction.", use = "Press the Aim button on the gun, then enable Aimlock. Wait for the windup and shoot."},
-        {name = "Auto Aim", desc = "Presses the Aim button for you when the cooldown shows Active, the Experiment is within 450 studs and has a clear line of sight to you.", use = "Enable it and stay near cover. It only aims when the Experiment can actually see you."},
-        {name = "Auto Shoot", desc = "Fires automatically once you are aiming, the windup is over and the Experiment is visible.", use = "Combine it with Auto Aim and Aimlock for a fully automatic shot."},
-        {name = "Silent Aim", desc = "Redirects your shot to the predicted position of the Experiment without moving your camera.", use = "Aim roughly toward the Experiment and fire normally. If shots do not register, run getgenv().FH_DEBUG = true and check the console."},
-    }},
-    {cat = "Experiment", color = Color3.fromRGB(180, 120, 255), items = {
-        {name = "Experiment Only", desc = "Every feature in this tab only works while you are the Experiment. If you are not, they refuse to turn on no matter how many times you tap. If you stop being the Experiment, they switch themselves off.", use = "Enable them only during rounds where you are the Experiment."},
-        {name = "Auto Punch", desc = "Throws punches automatically every 0.3 seconds while you are not stunned.", use = "Toggle it on and walk into survivors."},
-        {name = "Kill All", desc = "Moves you to the nearest survivor and attacks nonstop.", use = "Turn it off to get normal control back."},
-        {name = "360 Hitbox", desc = "Every punch also sends 36 hits in a circle around you.", use = "Toggle it on and punch normally."},
-        {name = "Always Max Speed", desc = "Keeps your walk speed at 27.", use = "Toggle it on while chasing survivors."},
-        {name = "Anti Stun", desc = "Forces stun values on your character back to off, and re-applies itself after you respawn.", use = "Enable it before a fight."},
-    }},
-    {cat = "Extra Stuff", color = Color3.fromRGB(255, 220, 90), items = {
-        {name = "Inf Stamina", desc = "Keeps your stamina full. Hold Shift or the sprint button to run at 30. Walking speed is 10, and your speed stays at 10 while you are aiming.", use = "Toggle it on and sprint as much as you like."},
-        {name = "Noclip", desc = "Disables collisions so you can walk through walls.", use = "Toggle it on to pass through objects and off before you fall off the map."},
-        {name = "Hide Information", desc = "Instantly replaces your username and display name with Sasha's Protection in every text on screen, including new windows, name tags and chat. It only changes what you see, other players still see your real name.", use = "Enable it before recording or streaming. Disable it to restore the original texts."},
-        {name = "Lock Open Button", desc = "Locks the FH button in place so it cannot be dragged by accident. Tapping it still opens the menu.", use = "Move the button where you want it, then enable the lock. A small padlock appears on the button."},
-        {name = "Music ON/OFF", desc = "Plays a looping track from the playlist.", use = "Toggle it on, pick a song from the list and drag the slider to change the volume."},
-    }},
+local FLEE_DIST = 75
+local FLEE_VISIBLE = 110
+local HARD_DIST = 45
+local SAFE_DIST = 115
+local IDLE_KEEP = 130
+local STATION_AVOID = 60
+
+local MAPS = {Map1 = "Patient", Map2 = "Tube", Map3 = "Panel"}
+local TASK_GUIS = {
+    {name = "TaskGuiMap1", main = "Frame", label = "Patient"},
+    {name = "TaskGuiMap2", main = "GridContainer", label = "Tube"},
+    {name = "TaskGuiMap3", main = "TerminalFrame", label = "Panel"},
 }
 
-local function scaleOf()
-    return (FH.us and FH.us.Scale > 0) and FH.us.Scale or 1
+local function dead() return getgenv().FH ~= FH end
+local function track(c) if FH.track then FH.track(c) end return c end
+local function dbg(...)
+    if getgenv().FH_DEBUG then print("[FH Sasha]", ...) end
 end
 
-local function textHeight(text, width)
-    local p = Instance.new("GetTextBoundsParams")
-    p.Text = text
-    p.Font = Font.fromEnum(Enum.Font.Gotham)
-    p.Size = 12
-    p.Width = math.max(40, width)
-    local ok, v = pcall(function() return TextService:GetTextBoundsAsync(p) end)
-    if ok and v then return math.ceil(v.Y) end
+FH.aiScientist = false
+FH.aiStatus = "Off"
+FH.sashaAutoActivate = false
+
+local session = 0
+local statusLabel = nil
+local sprinting, lastSprintFire = false, 0
+local stations, doorPrompts, failedUntil, lastScan = {}, {}, {}, 0
+local doorFired = {}
+local currentTaskId = nil
+local lastSteerDir = nil
+
+local function setStatus(t)
+    FH.aiStatus = t
+    if statusLabel and statusLabel.Parent then statusLabel.Text = t end
+end
+
+local function myRoot()
+    local c = LP.Character
+    return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function myHum()
+    local c = LP.Character
+    return c and c:FindFirstChildOfClass("Humanoid")
+end
+
+local function alive()
+    local h = myHum()
+    return h ~= nil and h.Health > 0
+end
+
+local function isScientist()
+    local pg = LP:FindFirstChild("PlayerGui")
+    local g = pg and pg:FindFirstChild("TaskGuiMap1")
+    local f = g and g:FindFirstChild("Frame")
+    return f ~= nil and f:FindFirstChild("Catcher") ~= nil
+end
+
+local function flatDist(a, b)
+    return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
+end
+
+local function posOf(inst)
+    if not inst or inst == workspace then return nil end
+    if inst:IsA("Attachment") then return inst.WorldPosition end
+    if inst:IsA("BasePart") then return inst.Position end
+    if inst:IsA("Model") then
+        local ok, cf = pcall(function() return inst:GetPivot() end)
+        if ok then return cf.Position end
+    end
+    if inst:IsA("BillboardGui") and inst.Adornee then
+        return posOf(inst.Adornee)
+    end
+    return posOf(inst.Parent)
+end
+
+local function charList()
+    local list = {}
+    for _, p in ipairs(PL:GetPlayers()) do
+        if p.Character then table.insert(list, p.Character) end
+    end
+    return list
+end
+
+local cachedParams, cachedAt = nil, 0
+local function rayParams()
+    if cachedParams and tick() - cachedAt < 0.5 then return cachedParams end
+    local p = RaycastParams.new()
+    p.FilterType = Enum.RaycastFilterType.Exclude
+    p.FilterDescendantsInstances = charList()
+    p.RespectCanCollide = true
+    cachedParams, cachedAt = p, tick()
+    return p
+end
+
+local function clearance(origin, dir, len)
+    local prm = rayParams()
+    local d = len
+    local r1 = workspace:Raycast(origin + Vector3.new(0, -1.2, 0), dir * len, prm)
+    if r1 then d = r1.Distance end
+    local r2 = workspace:Raycast(origin + Vector3.new(0, 1.2, 0), dir * len, prm)
+    if r2 and r2.Distance < d then d = r2.Distance end
+    return d
+end
+
+local function groundAt(pos, topY)
+    local r = workspace:Raycast(Vector3.new(pos.X, topY, pos.Z), Vector3.new(0, -30, 0), rayParams())
+    if r then return r.Position + Vector3.new(0, 3, 0) end
     return nil
 end
 
-local function addCard(group, it)
-    local card = new("CanvasGroup", {
-        Size = UDim2.new(1, -6, 0, 42), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.bg_card,
-        BackgroundTransparency = 0.1, BorderSizePixel = 0
-    }, FH.oc)
-    card:SetAttribute("FH_Name", it.name .. " " .. group.cat)
-    corner(card, 12)
-    local s = stroke(card, C.border, 1, 0.7)
-    new("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder}, card)
-
-    local head = new("TextButton", {Size = UDim2.new(1, 0, 0, 42), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, LayoutOrder = 1}, card)
-    local dot = new("Frame", {Size = UDim2.new(0, 8, 0, 8), Position = UDim2.new(0, 14, 0.5, -4), BackgroundColor3 = group.color, BorderSizePixel = 0}, head)
-    round(dot)
-    local title = new("TextLabel", {
-        Size = UDim2.new(1, -70, 1, 0), Position = UDim2.new(0, 32, 0, 0), BackgroundTransparency = 1, Text = it.name,
-        TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd
-    }, head)
-    local chev = new("TextLabel", {
-        Size = UDim2.new(0, 24, 0, 24), Position = UDim2.new(1, -34, 0.5, -12), BackgroundTransparency = 1, Text = ">",
-        TextColor3 = C.accent, Font = Enum.Font.GothamBlack, TextSize = 16
-    }, head)
-
-    local clip = new("Frame", {
-        Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, ClipsDescendants = true, LayoutOrder = 2, BorderSizePixel = 0
-    }, card)
-    local content = new("CanvasGroup", {
-        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
-        GroupTransparency = 1, BorderSizePixel = 0
-    }, clip)
-    new("UIPadding", {PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16), PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 14)}, content)
-    new("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, content)
-
-    local function block(order, label, color, text)
-        new("TextLabel", {
-            Size = UDim2.new(1, 0, 0, 14), BackgroundTransparency = 1, Text = label, TextColor3 = color,
-            Font = Enum.Font.GothamBlack, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = order
-        }, content)
-        new("TextLabel", {
-            Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Text = text,
-            TextColor3 = C.text, Font = Enum.Font.Gotham, TextSize = 12, TextWrapped = true,
-            TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = order + 1
-        }, content)
-    end
-    block(1, "WHAT IT DOES", C.accent, it.desc)
-    block(3, "HOW TO USE", C.accent3, it.use)
-
-    local function calcHeight()
-        local sc = scaleOf()
-        local cardWidth = FH.oc.AbsoluteSize.X / sc - 14
-        local textWidth = cardWidth - 32
-        local h1 = textHeight(it.desc, textWidth)
-        local h2 = textHeight(it.use, textWidth)
-        if not h1 or not h2 then return nil end
-        return 56 + h1 + h2 + 2
-    end
-
-    local function waitStable()
-        local last, same = -1, 0
-        for _ = 1, 20 do
-            local h = math.ceil(content.AbsoluteSize.Y / scaleOf())
-            if h > 60 and h == last then
-                same = same + 1
-                if same >= 3 then return h end
-            else
-                same = 0
-            end
-            last = h
-            RS.Heartbeat:Wait()
-        end
-        return math.max(math.ceil(content.AbsoluteSize.Y / scaleOf()), 110)
-    end
-
-    local open, anim, animating = false, 0, false
-
-    local function syncSize()
-        local actual = math.ceil(content.AbsoluteSize.Y / scaleOf())
-        if actual > 20 then
-            local cur = clip.AbsoluteSize.Y / scaleOf()
-            if actual > cur + 1 then
-                clip.Size = UDim2.new(1, 0, 0, actual)
-            end
-        end
-    end
-    content:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-        if open and not animating then syncSize() end
-    end)
-
-    head.MouseButton1Click:Connect(function()
-        open = not open
-        anim = anim + 1
-        local my = anim
-        FH.sfx("button", 1, open and 1.3 or 1)
-
-        tween(chev, 0.3, {Rotation = open and 90 or 0}, Enum.EasingStyle.Back)
-        tween(s, 0.3, {Color = open and group.color or C.border, Transparency = open and 0.25 or 0.7})
-        tween(title, 0.2, {TextColor3 = open and Color3.new(1, 1, 1) or C.text})
-        tween(card, 0.3, {BackgroundColor3 = open and Color3.fromRGB(46, 28, 62) or C.bg_card})
-
-        if open then
-            animating = true
-            local h = calcHeight() or waitStable()
-            if my ~= anim then return end
-            tween(clip, 0.38, {Size = UDim2.new(1, 0, 0, h)}, Enum.EasingStyle.Quint)
-            tween(content, 0.35, {GroupTransparency = 0})
-            task.delay(0.42, function()
-                if my == anim then
-                    animating = false
-                    if open then syncSize() end
-                end
-            end)
-        else
-            animating = false
-            tween(clip, 0.26, {Size = UDim2.new(1, 0, 0, 0)}, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-            tween(content, 0.2, {GroupTransparency = 1})
-        end
-    end)
-    head.MouseEnter:Connect(function()
-        if not open then tween(s, 0.15, {Transparency = 0.4}) end
-    end)
-    head.MouseLeave:Connect(function()
-        if not open then tween(s, 0.15, {Transparency = 0.7}) end
-    end)
-    entrance(card)
+local function clearLine(a, b)
+    if math.abs(b.Y - a.Y) > 3.5 then return false end
+    local delta = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+    local len = delta.Magnitude
+    if len < 0.5 then return true end
+    local dir = delta.Unit
+    if clearance(a, dir, len) < len - 0.3 then return false end
+    local prm = rayParams()
+    local mid = a + dir * (len * 0.5)
+    if not workspace:Raycast(Vector3.new(mid.X, a.Y, mid.Z), Vector3.new(0, -9, 0), prm) then return false end
+    return workspace:Raycast(Vector3.new(b.X, a.Y, b.Z), Vector3.new(0, -9, 0), prm) ~= nil
 end
+
+local function fireSig(sig, ...)
+    local args = table.pack(...)
+    if firesignal then
+        if pcall(function() firesignal(sig, table.unpack(args, 1, args.n)) end) then return true end
+    end
+    if getconnections then
+        local ok, conns = pcall(getconnections, sig)
+        if ok and conns then
+            for _, c in ipairs(conns) do
+                pcall(function()
+                    if c.Fire then c:Fire(table.unpack(args, 1, args.n))
+                    elseif c.Function then c.Function(table.unpack(args, 1, args.n)) end
+                end)
+            end
+            return true
+        end
+    end
+    return false
+end
+
+local function fakeInput(state)
+    return {
+        UserInputType = Enum.UserInputType.Touch, UserInputState = state,
+        KeyCode = Enum.KeyCode.Unknown, Position = Vector3.new(0, 0, 0)
+    }
+end
+
+local function sprintButton()
+    local pg = LP:FindFirstChild("PlayerGui")
+    local sg = pg and pg:FindFirstChild("SprintGui")
+    return sg and sg:FindFirstChild("SprintButton", true)
+end
+
+local function pressSprint(on)
+    lastSprintFire = tick()
+    if VIM then
+        pcall(function() VIM:SendKeyEvent(on, Enum.KeyCode.LeftShift, false, game) end)
+    end
+    local btn = sprintButton()
+    if btn then
+        if on then
+            fireSig(btn.InputBegan, fakeInput(Enum.UserInputState.Begin))
+            pcall(function() fireSig(btn.MouseButton1Down) end)
+        else
+            fireSig(btn.InputEnded, fakeInput(Enum.UserInputState.End))
+            pcall(function() fireSig(btn.MouseButton1Up) end)
+        end
+    end
+end
+
+local function setSprint(on)
+    if on == sprinting then
+        if on and tick() - lastSprintFire > 2.5 then pressSprint(true) end
+        return
+    end
+    sprinting = on
+    FH.isSprintingManually = on
+    pressSprint(on)
+end
+
+local function readStamina()
+    local pg = LP:FindFirstChild("PlayerGui")
+    local sg = pg and pg:FindFirstChild("SprintGui")
+    if sg then
+        local txt = sg:FindFirstChild("StaminaText", true)
+        if txt and txt:IsA("TextLabel") then
+            local a, b = txt.Text:match("(%d+%.?%d*)%s*/%s*(%d+%.?%d*)")
+            if a and b and tonumber(b) and tonumber(b) > 0 then
+                return math.clamp(tonumber(a) / tonumber(b), 0, 1)
+            end
+        end
+        local fill = sg:FindFirstChild("FillFrame", true)
+        if fill and fill:IsA("GuiObject") then
+            local sx = fill.Size.X.Scale
+            if sx >= 0 and sx <= 1.01 then return math.clamp(sx, 0, 1) end
+        end
+    end
+    local char = LP.Character
+    local st = char and char:FindFirstChild("Stam")
+    if st and st:IsA("ValueBase") then
+        local okM, mx = pcall(function() return st.MaxValue end)
+        local v = tonumber(st.Value)
+        mx = okM and tonumber(mx) or 100
+        if v and mx and mx > 0 then return math.clamp(v / mx, 0, 1) end
+    end
+    return nil
+end
+
+local fb = {on = false, t = 0}
+local function timedSprint()
+    local now = tick()
+    if fb.on then
+        if now - fb.t > 4.0 then fb.on = false; fb.t = now end
+    else
+        if now - fb.t > 3.5 then fb.on = true; fb.t = now end
+    end
+    return fb.on
+end
+
+local function wantSprint(emergency)
+    local r = readStamina()
+    if r == nil then return timedSprint() end
+    if sprinting then
+        return r > (emergency and 0.10 or 0.18)
+    end
+    return r >= (emergency and 0.22 or 0.55)
+end
+
+local lastWantAt, lastWant = 0, false
+local function wantSprintCached(emergency)
+    if tick() - lastWantAt >= 0.1 then
+        lastWantAt = tick()
+        lastWant = wantSprint(emergency)
+    end
+    return lastWant
+end
+
+local function expInfo()
+    local p = FH.getExperiment()
+    if not p or p == LP then return nil end
+    local c = p.Character
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    local hrp = c and c:FindFirstChild("HumanoidRootPart")
+    if not (hum and hrp and hum.Health > 0) then return nil end
+    return p, hrp
+end
+
+local function canSee(expHRP)
+    local root = myRoot()
+    if not root then return false end
+    local origin = root.Position + Vector3.new(0, 1.5, 0)
+    return workspace:Raycast(origin, expHRP.Position - origin, rayParams()) == nil
+end
+
+local sfAt, sfRes, sfD = 0, false, nil
+local function shouldFlee()
+    if tick() - sfAt < 0.15 then return sfRes, sfD end
+    sfAt = tick()
+    local root = myRoot()
+    local p, hrp = expInfo()
+    if not (root and hrp) then
+        sfRes = false
+        sfD = nil
+        return sfRes, sfD
+    end
+    local d = (root.Position - hrp.Position).Magnitude
+    sfD = d
+    sfRes = d <= FLEE_DIST or (d <= FLEE_VISIBLE and canSee(hrp))
+    return sfRes, sfD
+end
+
+local DOOR_WORDS = {"door", "puerta", "gate", "open", "close", "abrir", "cerrar"}
+
+local function promptText(p)
+    return (tostring(p.ActionText) .. " " .. tostring(p.ObjectText) .. " " .. p.Name .. " " ..
+        (p.Parent and p.Parent.Name or "") .. " " .. ((p.Parent and p.Parent.Parent) and p.Parent.Parent.Name or "")):lower()
+end
+
+local function doorLike(p)
+    local s = promptText(p)
+    for _, w in ipairs(DOOR_WORDS) do
+        if s:find(w, 1, true) then return true end
+    end
+    return false
+end
+
+local function doorState(p)
+    local a = (tostring(p.ActionText) .. " " .. tostring(p.ObjectText)):lower()
+    if a:find("close", 1, true) or a:find("cerrar", 1, true) then return "open" end
+    if a:find("open", 1, true) or a:find("abrir", 1, true) then return "closed" end
+    return nil
+end
+
+local function pressPrompt(p)
+    if fireproximityprompt then
+        pcall(fireproximityprompt, p)
+    else
+        pcall(function()
+            p:InputHoldBegin()
+            task.wait((p.HoldDuration or 0) + 0.12)
+            p:InputHoldEnd()
+        end)
+    end
+end
+
+local function tryDoor(dir)
+    local root = myRoot()
+    if not root then return false end
+    local hit = workspace:Raycast(root.Position + Vector3.new(0, 0.5, 0), dir * 9, rayParams())
+    if not hit then return false end
+    local best, bestD = nil, 14
+    for _, p in ipairs(doorPrompts) do
+        if p.Parent and p.Enabled then
+            local pp = posOf(p)
+            if pp then
+                local d = math.min((pp - hit.Position).Magnitude, (pp - root.Position).Magnitude)
+                if d < bestD then best, bestD = p, d end
+            end
+        end
+    end
+    if not best then return false end
+    local st = doorState(best)
+    if st == "open" then return false end
+    local rec = doorFired[best] or {n = 0, t = 0}
+    if tick() - rec.t > 10 then rec = {n = 0, t = 0} end
+    if rec.n >= (st == "closed" and 1 or 2) then return false end
+    if rec.n > 0 and tick() - rec.t < 0.9 then return false end
+    rec.n = rec.n + 1
+    rec.t = tick()
+    doorFired[best] = rec
+    pressPrompt(best)
+    dbg("door toggled, state was", tostring(st))
+    return true
+end
+
+local function computeWaypoints(from, to)
+    local ok, wps = pcall(function()
+        local path = PathfindingService:CreatePath({AgentRadius = 2.2, AgentHeight = 5, AgentCanJump = true, WaypointSpacing = 4})
+        path:ComputeAsync(from, to)
+        if path.Status == Enum.PathStatus.Success then return path:GetWaypoints() end
+        return nil
+    end)
+    if ok and wps and #wps > 1 then return wps end
+    return nil
+end
+
+local function steerToward(pos, goal)
+    local toGoal = Vector3.new(goal.X - pos.X, 0, goal.Z - pos.Z)
+    local dist = toGoal.Magnitude
+    if dist < 0.5 then return goal end
+    toGoal = toGoal.Unit
+    local best, bestScore, bestLen
+    for a = 0, 337, 22.5 do
+        local rad = math.rad(a)
+        local dir = Vector3.new(math.cos(rad), 0, math.sin(rad))
+        local len = math.min(clearance(pos, dir, 22) - 1.5, 16, dist)
+        if len > 2.5 then
+            local score = dir:Dot(toGoal) * 4 + len / 16 * 1.5
+            if lastSteerDir then score = score + dir:Dot(lastSteerDir) * 1.2 end
+            if not best or score > bestScore then best, bestScore, bestLen = dir, score, len end
+        end
+    end
+    if best then
+        lastSteerDir = best
+        return pos + best * bestLen
+    end
+    return goal
+end
+
+local function navigate(goal, opts)
+    opts = opts or {}
+    local my = session
+    local deadline = tick() + (opts.maxTime or 60)
+    local arriveDist = opts.stopDist or 3
+    local wps, idx = nil, 2
+    local lastPlan, lastCut = 0, 0
+    local needReplan, usePath, failedPlans = true, true, 0
+    local lastPos, lastCheck, stuck = nil, tick(), 0
+    local p1, p2 = rng:NextNumber(0, 6.28), rng:NextNumber(0, 6.28)
+    local f1, f2 = rng:NextNumber(0.45, 0.85), rng:NextNumber(1.2, 2.0)
+    local amp = rng:NextNumber(0.9, 1.6)
+    local nextStutter = tick() + rng:NextNumber(4, 9)
+    lastSteerDir = nil
+
+    while true do
+        RS.Heartbeat:Wait()
+        if dead() or not FH.aiScientist or my ~= session then return "aborted" end
+        local root, hum = myRoot(), myHum()
+        if not (root and hum) or hum.Health <= 0 then return "aborted" end
+        if opts.shouldStop and opts.shouldStop() then return "aborted" end
+        local pos = root.Position
+        local dGoal = (pos - goal).Magnitude
+        local arrived
+        if opts.arrived then arrived = opts.arrived(pos) else arrived = dGoal <= arriveDist end
+        if arrived then return "arrived" end
+        if tick() > deadline then return "timeout" end
+        if opts.onTick then opts.onTick(dGoal) end
+
+        if usePath and (needReplan or not wps or tick() - lastPlan > 7) then
+            wps = computeWaypoints(pos, goal)
+            lastPlan = tick()
+            idx = 2
+            needReplan = false
+            if not wps then
+                failedPlans = failedPlans + 1
+                if failedPlans >= 2 then usePath = false end
+            else
+                failedPlans = 0
+            end
+            continue
+        end
+
+        local target
+        if wps then
+            while idx < #wps and flatDist(pos, wps[idx].Position) < 3.2 do idx = idx + 1 end
+            if tick() - lastCut > 0.12 then
+                lastCut = tick()
+                for j = math.min(#wps, idx + 8), idx + 1, -1 do
+                    local w = wps[j]
+                    if w.Action ~= Enum.PathWaypointAction.Jump and clearLine(pos, w.Position) then
+                        idx = j
+                        break
+                    end
+                end
+            end
+            local w = wps[idx]
+            target = w.Position
+            if w.Action == Enum.PathWaypointAction.Jump and flatDist(pos, target) < 5 then hum.Jump = true end
+            if idx >= #wps and flatDist(pos, target) < 3 then target = goal end
+        else
+            target = steerToward(pos, goal)
+        end
+
+        local toT = Vector3.new(target.X - pos.X, 0, target.Z - pos.Z)
+        if not opts.noWeave and toT.Magnitude > 6 and dGoal > 10 then
+            local perp = Vector3.new(-toT.Z, 0, toT.X).Unit
+            local t = tick()
+            local lat = (math.sin(t * f1 + p1) * 0.65 + math.sin(t * f2 + p2) * 0.35) * amp
+            local sideDir = lat >= 0 and perp or -perp
+            if clearance(pos, sideDir, math.abs(lat) + 2) > math.abs(lat) + 1.2 then
+                target = target + perp * lat
+            end
+        end
+
+        hum:MoveTo(target)
+
+        local far = dGoal > 40 or opts.force
+        setSprint(opts.sprint ~= false and far and wantSprintCached(opts.emergency))
+
+        if not opts.noPause and tick() > nextStutter and dGoal > 20 then
+            setSprint(false)
+            hum:MoveTo(pos)
+            task.wait(rng:NextNumber(0.12, 0.35))
+            nextStutter = tick() + rng:NextNumber(4, 10)
+        end
+
+        if tick() - lastCheck >= 0.4 then
+            if lastPos and (pos - lastPos).Magnitude < 0.8 then stuck = stuck + 1 else stuck = 0 end
+            lastPos, lastCheck = pos, tick()
+            if stuck >= 1 then
+                local sdir = Vector3.new(target.X - pos.X, 0, target.Z - pos.Z)
+                if sdir.Magnitude > 0.1 then
+                    sdir = sdir.Unit
+                    if opts.onStuck then opts.onStuck() end
+                    if tryDoor(sdir) then
+                        task.wait(0.6)
+                    else
+                        local side = (stuck % 2 == 0) and Vector3.new(-sdir.Z, 0, sdir.X) or Vector3.new(sdir.Z, 0, -sdir.X)
+                        hum:MoveTo(pos + side * 5 + sdir * 2)
+                        hum.Jump = true
+                        task.wait(0.3)
+                    end
+                end
+                if stuck >= 3 then
+                    needReplan, usePath, failedPlans, stuck = true, true, 0, 0
+                end
+            end
+        end
+    end
+end
+
+local function fleeStep(pos, expPos, prevDir)
+    local toExp = Vector3.new(expPos.X - pos.X, 0, expPos.Z - pos.Z)
+    local expDist = toExp.Magnitude
+    local toExpU = expDist > 0.1 and toExp.Unit or Vector3.new(0, 0, 1)
+    local best, bestScore, bestLen
+    for a = 0, 337, 22.5 do
+        local rad = math.rad(a)
+        local dir = Vector3.new(math.cos(rad), 0, math.sin(rad))
+        local len = math.min(clearance(pos, dir, 40) - 1.5, 28)
+        if len > 3 then
+            local endp = pos + dir * len
+            local gain = Vector3.new(endp.X - expPos.X, 0, endp.Z - expPos.Z).Magnitude - expDist
+            local score = gain + len * 0.5
+            local toward = dir:Dot(toExpU)
+            if toward > 0.3 then score = score - 45 * toward end
+            if prevDir then score = score + dir:Dot(prevDir) * 7 end
+            score = score + rng:NextNumber(0, 4)
+            if not best or score > bestScore then best, bestScore, bestLen = dir, score, len end
+        end
+    end
+    return best, bestLen
+end
+
+local function openTask()
+    local pg = LP:FindFirstChild("PlayerGui")
+    if not pg then return nil end
+    for _, t in ipairs(TASK_GUIS) do
+        local g = pg:FindFirstChild(t.name)
+        if g and g.Enabled then
+            local m = g:FindFirstChild(t.main)
+            if m and m.Visible then return t.label end
+        end
+    end
+    return nil
+end
+
+task.spawn(function()
+    local TR = RST:WaitForChild("TaskRemote", 20)
+    if not TR or dead() then return end
+    track(TR.OnClientEvent:Connect(function(action, taskId)
+        if action == "OpenGui" then
+            currentTaskId = taskId
+        elseif action == "EndTask" then
+            currentTaskId = nil
+        end
+    end))
+end)
+
+local function leaveTask()
+    if not openTask() then return end
+    local TR = RST:FindFirstChild("TaskRemote")
+    if TR and currentTaskId then
+        pcall(function() TR:FireServer("LeaveTask", currentTaskId) end)
+        dbg("left task", currentTaskId)
+    else
+        local pg = LP:FindFirstChild("PlayerGui")
+        for _, t in ipairs(TASK_GUIS) do
+            local g = pg and pg:FindFirstChild(t.name)
+            if g and g.Enabled then g.Enabled = false end
+        end
+    end
+end
+
+local function collect(roots)
+    local billboards, prompts, n = {}, {}, 0
+    for _, root in ipairs(roots) do
+        for _, d in ipairs(root:GetDescendants()) do
+            n = n + 1
+            if d:IsA("BillboardGui") then
+                table.insert(billboards, d)
+            elseif d:IsA("ProximityPrompt") then
+                table.insert(prompts, d)
+            end
+            if n % 700 == 0 then task.wait() end
+        end
+    end
+    return billboards, prompts
+end
+
+local function inCharacter(inst)
+    local cur = inst.Parent
+    for _ = 1, 6 do
+        if not cur or cur == workspace then return false end
+        if cur:FindFirstChildOfClass("Humanoid") then return true end
+        cur = cur.Parent
+    end
+    return false
+end
+
+local function buildStations(billboards, prompts)
+    local found, used = {}, {}
+    for _, b in ipairs(billboards) do
+        local tl = b:FindFirstChildWhichIsA("TextLabel", true)
+        local cur, total
+        if tl then cur, total = tl.Text:match("^%s*(%d+)%s*/%s*(%d+)%s*$") end
+        if cur and tonumber(total) == 4 and not inCharacter(b) then
+            local bpos = posOf(b)
+            if bpos then
+                local best, bestD = nil, 30
+                for _, pr in ipairs(prompts) do
+                    local pp = posOf(pr)
+                    if pp then
+                        local dd = (pp - bpos).Magnitude
+                        if dd < bestD then best, bestD = pr, dd end
+                    end
+                end
+                if best then
+                    local label = "Task"
+                    for mapName, lbl in pairs(MAPS) do
+                        local m = workspace:FindFirstChild(mapName)
+                        if m and b:IsDescendantOf(m) then label = lbl end
+                    end
+                    found[best] = {prompt = best, pos = posOf(best), cur = tonumber(cur), total = tonumber(total), label = label}
+                    used[best] = true
+                end
+            end
+        end
+    end
+    return found, used
+end
+
+local function scanStations()
+    local roots = {}
+    for name in pairs(MAPS) do
+        local m = workspace:FindFirstChild(name)
+        if m then table.insert(roots, m) end
+    end
+    if #roots == 0 then table.insert(roots, workspace) end
+
+    local billboards, prompts = collect(roots)
+    local found, used = buildStations(billboards, prompts)
+    if next(found) == nil and roots[1] ~= workspace then
+        billboards, prompts = collect({workspace})
+        found, used = buildStations(billboards, prompts)
+    end
+
+    local doors = {}
+    for _, pr in ipairs(prompts) do
+        if not used[pr] and doorLike(pr) then table.insert(doors, pr) end
+    end
+    stations, doorPrompts, lastScan = found, doors, tick()
+    local count = 0
+    for _ in pairs(found) do count = count + 1 end
+    dbg("stations:", count, "doors:", #doors)
+end
+
+local function pickStation()
+    local root = myRoot()
+    if not root then return nil end
+    local _, expHRP = expInfo()
+    local list = {}
+    for prompt, s in pairs(stations) do
+        if prompt.Parent and prompt.Enabled and s.cur < s.total and (failedUntil[prompt] or 0) < tick() then
+            if not expHRP or (s.pos - expHRP.Position).Magnitude > STATION_AVOID then
+                table.insert(list, s)
+            end
+        end
+    end
+    if #list == 0 then return nil end
+    table.sort(list, function(a, b)
+        return (a.pos - root.Position).Magnitude < (b.pos - root.Position).Magnitude
+    end)
+    if #list > 1 and rng:NextNumber() < 0.22 then return list[2] end
+    return list[1]
+end
+
+local function farStation(expPos, pos)
+    local best, bestD = nil, 0
+    for _, s in pairs(stations) do
+        local d = (s.pos - expPos).Magnitude
+        if d > bestD and (s.pos - pos).Magnitude > 20 then best, bestD = s, d end
+    end
+    return best
+end
+
+local function approachPoints(st)
+    local root = myRoot()
+    local pts = {}
+    if not root then return pts end
+    local r = math.clamp((st.prompt.MaxActivationDistance or 10) * 0.5, 2.5, 6)
+    for a = 0, 315, 45 do
+        local rad = math.rad(a)
+        local dir = Vector3.new(math.cos(rad), 0, math.sin(rad))
+        local g = groundAt(st.pos + dir * r, st.pos.Y + 2)
+        if g then
+            local back = Vector3.new(st.pos.X - g.X, 0, st.pos.Z - g.Z)
+            if back.Magnitude > 0.1 and clearance(g, back.Unit, r) >= r - 2.2 then
+                table.insert(pts, g)
+            end
+        end
+    end
+    table.sort(pts, function(a, b)
+        return (a - root.Position).Magnitude < (b - root.Position).Magnitude
+    end)
+    return pts
+end
+
+local function triggerStation(prompt)
+    local root = myRoot()
+    local pp = posOf(prompt)
+    if root and pp then
+        pcall(function() root.CFrame = CFrame.lookAt(root.Position, Vector3.new(pp.X, root.Position.Y, pp.Z)) end)
+    end
+    for _ = 1, 3 do
+        if openTask() then return true end
+        pcall(function()
+            prompt:InputHoldBegin()
+            task.wait((prompt.HoldDuration or 0) + rng:NextNumber(0.08, 0.25))
+            prompt:InputHoldEnd()
+        end)
+        local t0 = tick()
+        while tick() - t0 < 1.4 do
+            if openTask() then return true end
+            task.wait(0.08)
+        end
+        if fireproximityprompt then
+            pcall(fireproximityprompt, prompt)
+            t0 = tick()
+            while tick() - t0 < 1.2 do
+                if openTask() then return true end
+                task.wait(0.08)
+            end
+        end
+        if shouldFlee() then return false end
+    end
+    return false
+end
+
+local function waitTaskEnd(my)
+    local t0, missing = tick(), 0
+    while FH.aiScientist and my == session and not dead() do
+        local cur = openTask()
+        if cur then
+            missing = 0
+            setStatus("Doing the " .. cur .. " task")
+        else
+            missing = missing + 1
+            if missing >= 3 then return end
+        end
+        local d = select(2, shouldFlee())
+        if d and d <= HARD_DIST then
+            leaveTask()
+            return
+        end
+        if tick() - t0 > 150 then
+            leaveTask()
+            return
+        end
+        task.wait(0.15)
+    end
+end
+
+local function doStation(st, my)
+    local prompt = st.prompt
+    if not (prompt and prompt.Parent and prompt.Enabled) then
+        failedUntil[prompt] = tick() + 8
+        return "skip"
+    end
+    local label = st.label
+    local pts = approachPoints(st)
+    local arriveR = math.max(3, (prompt.MaxActivationDistance or 10) - 1.6)
+    local res = "failed"
+    for i = 1, math.max(1, math.min(2, #pts)) do
+        local goalPt = pts[i] or st.pos
+        res = navigate(goalPt, {
+            sprint = true, maxTime = 80, stopDist = 3.5,
+            arrived = (not pts[i]) and function(pos) return (pos - st.pos).Magnitude <= arriveR end or nil,
+            onTick = function(d) setStatus("Walking to " .. label .. " (" .. math.floor(d) .. " studs)") end,
+            onStuck = function() setStatus("Blocked - finding a way around") end,
+            shouldStop = function() local f = shouldFlee() return f end
+        })
+        if res == "arrived" or res == "aborted" then break end
+    end
+    setSprint(false)
+    if res ~= "arrived" then
+        failedUntil[prompt] = tick() + (res == "aborted" and 2 or 30)
+        return res
+    end
+
+    task.wait(rng:NextNumber(0.3, 1.0))
+    if not prompt.Enabled then
+        failedUntil[prompt] = tick() + 10
+        return "skip"
+    end
+
+    setStatus("Starting the " .. label .. " task")
+    if not triggerStation(prompt) then
+        failedUntil[prompt] = tick() + 25
+        return "failed"
+    end
+
+    waitTaskEnd(my)
+    task.wait(rng:NextNumber(0.4, 1.2))
+    lastScan = 0
+    return "done"
+end
+
+local function flee(my)
+    setStatus("Running from the Experiment!")
+    leaveTask()
+    local safeSince, prevDir, corneredSince = nil, nil, nil
+    local lastPos, lastCheck, stuck = nil, tick(), 0
+    while FH.aiScientist and my == session and alive() and not dead() do
+        local p, hrp = expInfo()
+        local root, hum = myRoot(), myHum()
+        if not (p and root and hum) then break end
+        local pos = root.Position
+        local d = (pos - hrp.Position).Magnitude
+        if d > SAFE_DIST and not canSee(hrp) then
+            safeSince = safeSince or tick()
+            if tick() - safeSince > 2 then break end
+        else
+            safeSince = nil
+        end
+
+        local emergency = d < HARD_DIST
+        local dir, len = fleeStep(pos, hrp.Position, prevDir)
+        if dir then
+            corneredSince = nil
+            prevDir = dir
+            hum:MoveTo(pos + dir * len)
+        else
+            corneredSince = corneredSince or tick()
+            local away = Vector3.new(pos.X - hrp.Position.X, 0, pos.Z - hrp.Position.Z)
+            if away.Magnitude < 0.1 then away = Vector3.new(1, 0, 0) end
+            away = away.Unit
+            if not tryDoor(away) then
+                hum.Jump = true
+                hum:MoveTo(pos + Vector3.new(-away.Z, 0, away.X) * 8)
+            end
+            if tick() - corneredSince > 1.2 then
+                local far = farStation(hrp.Position, pos)
+                if far then
+                    navigate(far.pos, {sprint = true, force = true, emergency = true, maxTime = 4, stopDist = 8, noWeave = true, noPause = true})
+                    corneredSince = nil
+                end
+            end
+        end
+        setSprint(wantSprintCached(emergency))
+
+        if tick() - lastCheck >= 0.4 then
+            if lastPos and (pos - lastPos).Magnitude < 0.8 then stuck = stuck + 1 else stuck = 0 end
+            lastPos, lastCheck = pos, tick()
+            if stuck >= 1 then
+                if not tryDoor(prevDir or Vector3.new(1, 0, 0)) then hum.Jump = true end
+                prevDir = nil
+            end
+        end
+        setStatus("Running from the Experiment!")
+        task.wait(0.1)
+    end
+    setSprint(false)
+end
+
+local function idle(my)
+    local root, hum = myRoot(), myHum()
+    local p, hrp = expInfo()
+    if root and hum and hrp and (root.Position - hrp.Position).Magnitude < IDLE_KEEP then
+        setStatus("Keeping distance from the Experiment")
+        local dir, len = fleeStep(root.Position, hrp.Position, nil)
+        if dir then hum:MoveTo(root.Position + dir * math.min(len, 14)) end
+        task.wait(0.4)
+        return
+    end
+    setStatus(next(stations) and "Waiting for tasks" or "Looking for tasks")
+    task.wait(rng:NextNumber(0.5, 1.2))
+end
+
+local function mainLoop(my)
+    setStatus("Starting up...")
+    task.wait(rng:NextNumber(0.6, 1.2))
+    scanStations()
+
+    while FH.aiScientist and my == session and not dead() do
+        task.wait(0.1)
+        if not alive() then
+            setStatus("Waiting to respawn")
+            setSprint(false)
+            continue
+        end
+        if not isScientist() then
+            setStatus("Paused: you are not a Scientist")
+            setSprint(false)
+            continue
+        end
+
+        local fleeNow = shouldFlee()
+        if fleeNow then
+            flee(my)
+        elseif openTask() then
+            waitTaskEnd(my)
+        else
+            if tick() - lastScan > 6 then scanStations() end
+            local st = pickStation()
+            if st then
+                doStation(st, my)
+            else
+                idle(my)
+            end
+        end
+    end
+    setSprint(false)
+end
+
+local FORCED = {
+    {flag = "autoCatcherLegit", name = "Auto Catcher (Legit)"},
+    {flag = "autoTubeLegit", name = "Auto Tube (Legit)"},
+    {flag = "consoleLegit", name = "Legit Console Minigame"},
+}
+local BLOCKED = {
+    {flag = "instaPatient", name = "Insta Patient"},
+    {flag = "tubeInsta", name = "Insta Tube"},
+    {flag = "consoleInsta", name = "Insta Complete Console Minigame"},
+    {flag = "instaAllClasses", name = "Insta Complete All Classes"},
+}
+
+local function enforce()
+    local changed = false
+    for _, f in ipairs(BLOCKED) do
+        if FH[f.flag] then FH[f.flag] = false; changed = true end
+        if FH.est[f.name] then FH.est[f.name] = false; changed = true end
+    end
+    for _, f in ipairs(FORCED) do
+        if not FH[f.flag] then FH[f.flag] = true; changed = true end
+        if not FH.est[f.name] then FH.est[f.name] = true; changed = true end
+    end
+    if FH.startGen then FH.startGen() end
+    return changed
+end
+
+local function release()
+    setSprint(false)
+    for _, f in ipairs(FORCED) do
+        FH[f.flag] = false
+        FH.est[f.name] = false
+    end
+    local root, hum = myRoot(), myHum()
+    if root and hum then pcall(function() hum:MoveTo(root.Position) end) end
+    if FH.pestana == "Scientist" then pcall(FH.panel) end
+end
+
+local function setAI(v)
+    if v then
+        if not isScientist() then return false, "Scientist only" end
+        session = session + 1
+        FH.aiScientist = true
+        enforce()
+        local my = session
+        task.spawn(function() mainLoop(my) end)
+        task.spawn(function()
+            while FH.aiScientist and my == session and not dead() do
+                task.wait(0.5)
+                if enforce() and FH.pestana == "Scientist" then
+                    if FH.notify then FH.notify("Sasha Autopilot", "Those helpers are locked on while Sasha plays", "info") end
+                    pcall(FH.panel)
+                end
+            end
+        end)
+    else
+        session = session + 1
+        FH.aiScientist = false
+        release()
+        setStatus("Off")
+    end
+end
+
+task.spawn(function()
+    while not dead() do
+        task.wait(1)
+        if FH.sashaAutoActivate and not FH.aiScientist and alive() and isScientist() then
+            setAI(true)
+        end
+    end
+end)
 
 local origPanel = FH.panel
 FH.panel = function()
     origPanel()
-    if FH.pestana ~= "Features" then return end
+    statusLabel = nil
+    if FH.pestana ~= "Sasha Autopilot" then return end
+    local K = FH.UIKit
+    if not K then return end
+    local new, corner, stroke = K.new, K.corner, K.stroke
+    local teal = Color3.fromRGB(80, 230, 220)
 
-    local banner = new("CanvasGroup", {Size = UDim2.new(1, -6, 0, 52), BackgroundColor3 = C.bg_card, BackgroundTransparency = 0.1, BorderSizePixel = 0}, FH.oc)
-    banner:SetAttribute("FH_Section", true)
-    corner(banner, 12)
-    stroke(banner, C.accent, 1.5, 0.4)
+    local card = new("CanvasGroup", {Size = UDim2.new(1, -6, 0, 62), BackgroundColor3 = C.bg_card, BackgroundTransparency = 0.1, BorderSizePixel = 0}, FH.oc)
+    card:SetAttribute("FH_Section", true)
+    corner(card, 12)
+    stroke(card, teal, 1.5, 0.4)
     new("TextLabel", {
-        Size = UDim2.new(1, -28, 0, 18), Position = UDim2.new(0, 14, 0, 8), BackgroundTransparency = 1, Text = "Feature Guide",
-        TextColor3 = C.accent, Font = Enum.Font.GothamBlack, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left
-    }, banner)
-    new("TextLabel", {
-        Size = UDim2.new(1, -28, 0, 14), Position = UDim2.new(0, 14, 0, 28), BackgroundTransparency = 1,
-        Text = "Tap any card to see what it does and how to use it.", TextColor3 = C.text_sub,
-        Font = Enum.Font.Gotham, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd
-    }, banner)
-    entrance(banner)
+        Size = UDim2.new(1, -28, 0, 14), Position = UDim2.new(0, 14, 0, 10), BackgroundTransparency = 1, Text = "AUTOPILOT STATUS",
+        TextColor3 = teal, Font = Enum.Font.GothamBlack, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left
+    }, card)
+    statusLabel = new("TextLabel", {
+        Size = UDim2.new(1, -28, 0, 22), Position = UDim2.new(0, 14, 0, 28), BackgroundTransparency = 1, Text = FH.aiStatus or "Off",
+        TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd
+    }, card)
+    K.entrance(card)
 
-    for _, group in ipairs(DATA) do
-        FH.crearSeccion(group.cat)
-        for _, it in ipairs(group.items) do
-            addCard(group, it)
-        end
-    end
+    FH.crearOpcion("Sasha Auto Scientist", function(v) return setAI(v) end)
+    FH.crearOpcion("Auto Activate when you're Scientist", function(v) FH.sashaAutoActivate = v end)
+
+    local info = new("CanvasGroup", {
+        Size = UDim2.new(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = C.bg_card,
+        BackgroundTransparency = 0.1, BorderSizePixel = 0
+    }, FH.oc)
+    info:SetAttribute("FH_Section", true)
+    corner(info, 12)
+    stroke(info, C.border, 1, 0.7)
+    new("UIPadding", {PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14), PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 12)}, info)
+    new("TextLabel", {
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+        Text = "While it is on, Auto Catcher (Legit), Auto Tube (Legit) and Legit Console Minigame are forced on and every Insta toggle is turned off. Turning it off switches those three off again. Scientist only.",
+        TextColor3 = C.text_sub, Font = Enum.Font.Gotham, TextSize = 12, TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top
+    }, info)
+    K.entrance(info)
 end
-FH.p9 = true
+FH.p10 = true
