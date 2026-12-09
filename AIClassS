@@ -1,0 +1,259 @@
+local FH = getgenv().FH
+if not FH or not FH.p1 or FH.p12 then return end
+local Core = FH.sashaCore
+if not Core then return end
+local RS, PL, LP = FH.RS, FH.PL, FH.LP
+local C = FH.C
+local rng, dead = Core.rng, Core.dead
+
+FH.aiClassS = false
+FH.aiClassSStatus = "Off"
+FH.sashaClassSAuto = false
+
+local session = 0
+local statusLabel = nil
+local tracker = Core.newTracker()
+
+local function setStatus(t)
+    FH.aiClassSStatus = t
+    if statusLabel and statusLabel.Parent then statusLabel.Text = t end
+end
+
+local function gunGui()
+    local pg = LP:FindFirstChild("PlayerGui")
+    return pg and pg:FindFirstChild("GunGui")
+end
+
+local function isClassS()
+    local g = gunGui()
+    return g ~= nil and g:FindFirstChild("AimButton") ~= nil
+end
+
+local function cooldownText()
+    local g = gunGui()
+    local btn = g and g:FindFirstChild("AimButton")
+    local txt = btn and btn:FindFirstChild("CooldownText")
+    return txt and txt.Text or ""
+end
+
+local function isAiming()
+    local c = LP.Character
+    return c ~= nil and c:GetAttribute("IsAiming") == true
+end
+
+local function gunReady()
+    return cooldownText() == "Active" and not isAiming()
+end
+
+local FORCED = {
+    {key = "aimlock", name = "Aimlock"},
+    {key = "autoAim", name = "Auto Aim"},
+    {key = "autoShoot", name = "Auto Shoot"},
+    {key = "silentAim", name = "Silent Aim"},
+}
+
+local function enforce()
+    local S = FH.classS
+    if not S then return false end
+    local changed = false
+    for _, f in ipairs(FORCED) do
+        if not S[f.key] then S[f.key] = true; changed = true end
+        if not FH.est[f.name] then FH.est[f.name] = true; changed = true end
+    end
+    return changed
+end
+
+local function release()
+    local S = FH.classS
+    if S then
+        for _, f in ipairs(FORCED) do
+            S[f.key] = false
+            FH.est[f.name] = false
+        end
+    end
+    local root, hum = Core.myRoot(), Core.myHum()
+    if root and hum then pcall(function() hum:MoveTo(root.Position) end) end
+    if FH.pestana == "Class S" then pcall(FH.panel) end
+end
+
+local function pickSpot(expPos, myPos)
+    local ring = Core.lms and 85 or 65
+    local list = {}
+    local eye = expPos + Vector3.new(0, 1.5, 0)
+    for a = 0, 337.5, 22.5 do
+        local rad = math.rad(a)
+        local dir = Vector3.new(math.cos(rad), 0, math.sin(rad))
+        for _, r in ipairs({ring - 14, ring, ring + 16}) do
+            local g = Core.groundAt(expPos + dir * r, expPos.Y + 1.5)
+            if g and Core.rayClear(g + Vector3.new(0, 1.5, 0), eye) then
+                local score = -Core.flatDist(g, myPos) * 0.6 - math.abs(r - ring) * 0.4 + rng:NextNumber(0, 4)
+                table.insert(list, {p = g, s = score})
+            end
+        end
+    end
+    table.sort(list, function(x, y) return x.s > y.s end)
+    for i = 1, math.min(3, #list) do
+        if Core.computeWaypoints(myPos, list[i].p) then return list[i].p end
+    end
+    return list[1] and list[1].p or nil
+end
+
+local function mainLoop(my)
+    local function active() return FH.aiClassS and my == session and not dead() end
+    Core.setProfile("classS")
+    setStatus("Starting up...")
+    task.wait(rng:NextNumber(0.5, 1.0))
+    Core.scan(true)
+    local holdStart, noEngageUntil = nil, 0
+    local spot, spotAt = nil, 0
+    local hide, hideAt = nil, 0
+
+    while active() do
+        task.wait(0.08)
+        local root, hum = Core.myRoot(), Core.myHum()
+        if not Core.alive() or not root or not hum then
+            setStatus("Waiting to respawn")
+            Core.setSprint(false)
+            continue
+        end
+        if not isClassS() then
+            setStatus("Paused: you are not Class S")
+            Core.setSprint(false)
+            continue
+        end
+        Core.updateLMS()
+        Core.scan(false)
+        local level, d, los = Core.threat()
+        local p, hrp = Core.expInfo()
+        local aiming = isAiming()
+        local ready = gunReady() and tick() >= noEngageUntil
+
+        if aiming then
+            holdStart = nil
+            Core.setSprint(false)
+            hum:MoveTo(root.Position)
+            setStatus(Core.lms and "LMS: shooting the Experiment" or "Aiming at the Experiment")
+        elseif level >= 1 and not (ready and los and d >= 20) then
+            holdStart = nil
+            Core.flee({active = active, status = setStatus, shouldStop = isAiming})
+        elseif ready and hrp then
+            local minShoot = Core.lms and 55 or 42
+            if los and d >= minShoot and d <= 400 then
+                holdStart = holdStart or tick()
+                Core.setSprint(false)
+                hum:MoveTo(root.Position)
+                setStatus("Lining up a shot")
+                if tick() - holdStart > 1.4 then
+                    holdStart = nil
+                    noEngageUntil = tick() + 5
+                end
+            else
+                holdStart = nil
+                if not spot or tick() - spotAt > 1.5 then
+                    spot = pickSpot(hrp.Position, root.Position)
+                    spotAt = tick()
+                end
+                if spot then
+                    setStatus("Moving to a line of sight")
+                    Core.navigate(spot, {
+                        active = active, maxTime = 2.5, stopDist = 4, sprint = true,
+                        shouldStop = function() return isAiming() or (Core.threat()) >= 2 end,
+                        onStuck = function() setStatus("Blocked - finding a way around") end
+                    })
+                else
+                    setStatus("No line of sight found")
+                    task.wait(0.3)
+                end
+            end
+        else
+            holdStart = nil
+            if not hrp then
+                setStatus("Waiting for the Experiment")
+                Core.setSprint(false)
+                task.wait(0.3)
+            else
+                local cd = cooldownText()
+                setStatus(tonumber(cd) and ("Cooldown " .. cd .. "s: staying out of sight") or "Staying out of sight")
+                if not hide or tick() - hideAt > 3 or Core.flatDist(hide, hrp.Position) < 32 then
+                    hide = Core.pickHideSpot(hrp.Position, root.Position)
+                    hideAt = tick()
+                end
+                if hide and Core.flatDist(root.Position, hide) > 6 then
+                    Core.navigate(hide, {
+                        active = active, maxTime = 5, stopDist = 5, sprint = true,
+                        shouldStop = function() return isAiming() or (Core.threat()) >= 1 end,
+                        onStuck = function() setStatus("Blocked - finding a way around") end
+                    })
+                else
+                    Core.setSprint(false)
+                    task.wait(0.25)
+                end
+            end
+        end
+    end
+    Core.setSprint(false)
+end
+
+local function setAI(v)
+    if v then
+        if not FH.classS then return false, "Class S tools not loaded" end
+        if not isClassS() then return false, "Class S only" end
+        session = session + 1
+        FH.aiClassS = true
+        tracker:start()
+        enforce()
+        local my = session
+        task.spawn(function() mainLoop(my) end)
+        task.spawn(function()
+            while FH.aiClassS and my == session and not dead() do
+                task.wait(0.5)
+                if enforce() and FH.pestana == "Class S" then
+                    if FH.notify then FH.notify("Sasha Autopilot", "Those aim tools are locked on while Sasha plays", "info") end
+                    pcall(FH.panel)
+                end
+            end
+        end)
+    else
+        session = session + 1
+        FH.aiClassS = false
+        tracker:stop()
+        Core.setSprint(false)
+        release()
+        setStatus("Off")
+    end
+end
+
+task.spawn(function()
+    while not dead() do
+        task.wait(1)
+        if FH.sashaClassSAuto and not FH.aiClassS and Core.alive() and isClassS() then
+            setAI(true)
+        end
+    end
+end)
+
+local origPanel = FH.panel
+FH.panel = function()
+    origPanel()
+    statusLabel = nil
+    if FH.pestana ~= "Sasha Autopilot" then return end
+    local red = Color3.fromRGB(255, 80, 100)
+    FH.crearSeccion("Sasha Auto Class S")
+    statusLabel = Core.statusCard(red, FH.aiClassSStatus or "Off")
+    FH.crearOpcion("Sasha Auto Class S", function(v)
+        local ok, reason = setAI(v)
+        if ok == false then
+            if FH.est["Sasha Auto Class S"] then
+                task.defer(function()
+                    FH.est["Sasha Auto Class S"] = false
+                    if FH.pestana == "Sasha Autopilot" then pcall(FH.panel) end
+                end)
+            end
+            return false, reason
+        end
+    end)
+    FH.crearOpcion("Auto Activate when you're Class S", function(v) FH.sashaClassSAuto = v end)
+    Core.statsCard(tracker, red)
+    Core.infoCard("While it is on, Aimlock, Auto Aim, Auto Shoot and Silent Aim are forced on. Sasha stays away from the Experiment, goes to a line of sight when the gun is ready, shoots and runs again. It never does tasks. Class S only.")
+end
+FH.p12 = true
