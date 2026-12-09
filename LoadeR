@@ -1,9 +1,8 @@
 local TweenService = game:GetService("TweenService")
 local base = "https://raw.githubusercontent.com/SashaLesebaneseScript/Fatasses-Hub-New-/main/"
 local files = {
-    "MainGUI", "Swearing", "ESP", "Scientist", "AIScientist", "ClassA",
-    "ClassS", "Experiment", "ExtraStuff", "Halloween", "Utilities",
-    "Features", "ChatBot, "ChatGlobal", "AIClassS"
+    "MainGUI", "ESP", "Scientist", "ClassA", "ClassS", "Experiment",
+    "ExtraStuff", "Halloween", "Utilities", "AIScientist", "AIClassS", "Features"
 }
 
 local MESSAGES = {
