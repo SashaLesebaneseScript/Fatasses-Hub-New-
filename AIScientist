@@ -12,7 +12,17 @@ local FLEE_VISIBLE = 110
 local HARD_DIST = 45
 local SAFE_DIST = 115
 local IDLE_KEEP = 130
+local STATION_AVOID = 60
 
+local MAPS = {Map1 = "Patient", Map2 = "Tube", Map3 = "Panel"}
+local TASK_GUIS = {
+    {name = "TaskGuiMap1", main = "Frame", label = "Patient"},
+    {name = "TaskGuiMap2", main = "GridContainer", label = "Tube"},
+    {name = "TaskGuiMap3", main = "TerminalFrame", label = "Panel"},
+}
+
+local function dead() return getgenv().FH ~= FH end
+local function track(c) if FH.track then FH.track(c) end return c end
 local function dbg(...)
     if getgenv().FH_DEBUG then print("[FH Sasha]", ...) end
 end
@@ -23,10 +33,11 @@ FH.sashaAutoActivate = false
 
 local session = 0
 local statusLabel = nil
-local sprinting = false
-local lastSprintFire = 0
-local stations, failedUntil, lastScan = {}, {}, 0
+local sprinting, lastSprintFire = false, 0
+local stations, doorPrompts, failedUntil, lastScan = {}, {}, {}, 0
+local doorFired = {}
 local currentTaskId = nil
+local lastSteerDir = nil
 
 local function setStatus(t)
     FH.aiStatus = t
@@ -81,20 +92,44 @@ local function charList()
     return list
 end
 
-local function groundAt(pos)
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = charList()
-    local r = workspace:Raycast(pos + Vector3.new(0, 6, 0), Vector3.new(0, -60, 0), params)
+local cachedParams, cachedAt = nil, 0
+local function rayParams()
+    if cachedParams and tick() - cachedAt < 0.5 then return cachedParams end
+    local p = RaycastParams.new()
+    p.FilterType = Enum.RaycastFilterType.Exclude
+    p.FilterDescendantsInstances = charList()
+    p.RespectCanCollide = true
+    cachedParams, cachedAt = p, tick()
+    return p
+end
+
+local function clearance(origin, dir, len)
+    local prm = rayParams()
+    local d = len
+    local r1 = workspace:Raycast(origin + Vector3.new(0, -1.2, 0), dir * len, prm)
+    if r1 then d = r1.Distance end
+    local r2 = workspace:Raycast(origin + Vector3.new(0, 1.2, 0), dir * len, prm)
+    if r2 and r2.Distance < d then d = r2.Distance end
+    return d
+end
+
+local function groundAt(pos, topY)
+    local r = workspace:Raycast(Vector3.new(pos.X, topY, pos.Z), Vector3.new(0, -30, 0), rayParams())
     if r then return r.Position + Vector3.new(0, 3, 0) end
     return nil
 end
 
-local function lineBlocked(a, b)
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = charList()
-    return workspace:Raycast(a, b - a, params) ~= nil
+local function clearLine(a, b)
+    if math.abs(b.Y - a.Y) > 3.5 then return false end
+    local delta = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+    local len = delta.Magnitude
+    if len < 0.5 then return true end
+    local dir = delta.Unit
+    if clearance(a, dir, len) < len - 0.3 then return false end
+    local prm = rayParams()
+    local mid = a + dir * (len * 0.5)
+    if not workspace:Raycast(Vector3.new(mid.X, a.Y, mid.Z), Vector3.new(0, -9, 0), prm) then return false end
+    return workspace:Raycast(Vector3.new(b.X, a.Y, b.Z), Vector3.new(0, -9, 0), prm) ~= nil
 end
 
 local function fireSig(sig, ...)
@@ -227,12 +262,8 @@ end
 local function canSee(expHRP)
     local root = myRoot()
     if not root then return false end
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = {LP.Character}
     local origin = root.Position + Vector3.new(0, 1.5, 0)
-    local r = workspace:Raycast(origin, expHRP.Position - origin, params)
-    return r == nil or r.Instance:IsDescendantOf(expHRP.Parent)
+    return workspace:Raycast(origin, expHRP.Position - origin, rayParams()) == nil
 end
 
 local sfAt, sfRes, sfD = 0, false, nil
@@ -252,317 +283,372 @@ local function shouldFlee()
     return sfRes, sfD
 end
 
-local function pickFleePoint(root, expPos)
-    local me = root.Position
-    local away = Vector3.new(me.X - expPos.X, 0, me.Z - expPos.Z)
-    local cands = {}
-    for a = 0, 337, 22.5 do
-        local rad = math.rad(a)
-        local dir = Vector3.new(math.cos(rad), 0, math.sin(rad))
-        if away.Magnitude < 1 or dir:Dot(away.Unit) > -0.3 then
-            for _, dst in ipairs({45, 75}) do
-                local p = groundAt(me + dir * dst)
-                if p then
-                    local score = (p - expPos).Magnitude
-                    if lineBlocked(me + Vector3.new(0, 2, 0), p + Vector3.new(0, 2, 0)) then
-                        score = score - 20
-                    end
-                    table.insert(cands, {p = p, s = score + rng:NextNumber(0, 8)})
-                end
-            end
-        end
-    end
-    table.sort(cands, function(x, y) return x.s > y.s end)
-    return cands
+local DOOR_WORDS = {"door", "puerta", "gate", "open", "close", "abrir", "cerrar"}
+
+local function promptText(p)
+    return (tostring(p.ActionText) .. " " .. tostring(p.ObjectText) .. " " .. p.Name .. " " ..
+        (p.Parent and p.Parent.Name or "") .. " " .. ((p.Parent and p.Parent.Parent) and p.Parent.Parent.Name or "")):lower()
 end
 
-local function computeWaypoints(from, to)
-    local ok, path = pcall(function()
-        local p = PathfindingService:CreatePath({AgentRadius = 2.4, AgentHeight = 5, AgentCanJump = true, WaypointSpacing = 5})
-        p:ComputeAsync(from, to)
-        return p
-    end)
-    if ok and path and path.Status == Enum.PathStatus.Success then
-        local okw, wps = pcall(function() return path:GetWaypoints() end)
-        if okw and wps and #wps > 0 then return wps end
-    end
-    return nil
-end
-
-local function tryOpenNearbyDoor(forwardPoint)
-    local root = myRoot()
-    if not root then return false end
-    local dir = (forwardPoint - root.Position)
-    if dir.Magnitude < 0.5 then return false end
-    dir = dir.Unit
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = {LP.Character}
-    local hit = workspace:Raycast(root.Position + Vector3.new(0, 2, 0), dir * 9, params)
-    if not hit then return false end
-    local anc = hit.Instance
-    for _ = 1, 4 do
-        if not anc or anc == workspace then break end
-        for _, d in ipairs(anc:GetDescendants()) do
-            if d:IsA("ProximityPrompt") and d.Enabled then
-                local pp = posOf(d)
-                if pp and (pp - root.Position).Magnitude <= (d.MaxActivationDistance or 10) + 6 then
-                    pcall(function()
-                        d:InputHoldBegin()
-                        task.wait((d.HoldDuration or 0) + 0.15)
-                        d:InputHoldEnd()
-                    end)
-                    if fireproximityprompt then pcall(fireproximityprompt, d) end
-                    return true
-                end
-            end
-        end
-        anc = anc.Parent
+local function doorLike(p)
+    local s = promptText(p)
+    for _, w in ipairs(DOOR_WORDS) do
+        if s:find(w, 1, true) then return true end
     end
     return false
 end
 
-local function walkTo(goal, opts)
-    opts = opts or {}
-    local my = session
-    local deadline = tick() + (opts.maxTime or 60)
-    local stopDist = opts.stopDist or 3
-    local retries = 0
+local function doorState(p)
+    local a = (tostring(p.ActionText) .. " " .. tostring(p.ObjectText)):lower()
+    if a:find("close", 1, true) or a:find("cerrar", 1, true) then return "open" end
+    if a:find("open", 1, true) or a:find("abrir", 1, true) then return "closed" end
+    return nil
+end
 
-    local function stillOn()
-        return FH.aiScientist and my == session
-    end
-
-    while true do
-        if not stillOn() then return "aborted" end
-        if tick() > deadline then return "timeout" end
-        local root, hum = myRoot(), myHum()
-        if not (root and hum) or hum.Health <= 0 then return "aborted" end
-        if (root.Position - goal).Magnitude <= stopDist then return "arrived" end
-
-        local wps = computeWaypoints(root.Position, goal)
-        if not wps then
-            if (goal - root.Position).Magnitude <= 15 or opts.allowBlindFallback then
-                wps = {
-                    {Position = root.Position, Action = Enum.PathWaypointAction.Walk},
-                    {Position = goal, Action = Enum.PathWaypointAction.Walk}
-                }
-            elseif opts.requirePath then
-                return "nopath"
-            else
-                task.wait(0.3)
-                retries = retries + 1
-                if retries > 4 then return "nopath" end
-                continue
-            end
-        end
-        if #wps < 2 then return "arrived" end
-
-        local replan = false
-        for i = 2, #wps do
-            local wp = wps[i]
-            local target = wp.Position
-            if i < #wps then
-                target = target + Vector3.new(rng:NextNumber(-0.7, 0.7), 0, rng:NextNumber(-0.7, 0.7))
-            end
-            if wp.Action == Enum.PathWaypointAction.Jump then hum.Jump = true end
-            hum:MoveTo(target)
-
-            local reach = (i == #wps) and math.max(stopDist, 1.5) or 3.2
-            local t0, lastPos, lastCheck, stuck = tick(), root.Position, tick(), 0
-
-            while true do
-                RS.Heartbeat:Wait()
-                if not stillOn() then return "aborted" end
-                root, hum = myRoot(), myHum()
-                if not (root and hum) or hum.Health <= 0 then return "aborted" end
-                if opts.shouldStop and opts.shouldStop() then return "aborted" end
-                if (root.Position - goal).Magnitude <= stopDist then return "arrived" end
-                if tick() > deadline then return "timeout" end
-
-                if flatDist(root.Position, target) <= reach then
-                    if i == #wps then return "arrived" end
-                    break
-                end
-
-                local far = (flatDist(root.Position, goal) > 45) or opts.force
-                setSprint(opts.sprint ~= false and far and wantSprintCached(opts.emergency))
-
-                if tick() - lastCheck >= 0.35 then
-                    if (root.Position - lastPos).Magnitude < 0.6 then stuck = stuck + 1 else stuck = 0 end
-                    lastPos, lastCheck = root.Position, tick()
-                    if stuck >= 1 then
-                        if opts.onStuck then opts.onStuck() end
-                        local opened = tryOpenNearbyDoor(target)
-                        if not opened then
-                            local side = Vector3.new(-(target.Z - root.Position.Z), 0, target.X - root.Position.X)
-                            if side.Magnitude > 0.1 then
-                                hum:MoveTo(root.Position + side.Unit * 4)
-                                task.wait(0.25)
-                            end
-                        end
-                        hum.Jump = true
-                        retries = retries + 1
-                        replan = true
-                        break
-                    end
-                end
-                if tick() - t0 > 4.5 then
-                    replan = true
-                    break
-                end
-            end
-            if replan then break end
-
-            if not opts.noPause and rng:NextNumber() < 0.04 then
-                setSprint(false)
-                task.wait(rng:NextNumber(0.15, 0.5))
-            end
-        end
-        if retries > 6 then return "failed" end
+local function pressPrompt(p)
+    if fireproximityprompt then
+        pcall(fireproximityprompt, p)
+    else
+        pcall(function()
+            p:InputHoldBegin()
+            task.wait((p.HoldDuration or 0) + 0.12)
+            p:InputHoldEnd()
+        end)
     end
 end
 
-local function openTaskGui()
+local function tryDoor(dir)
+    local root = myRoot()
+    if not root then return false end
+    local hit = workspace:Raycast(root.Position + Vector3.new(0, 0.5, 0), dir * 9, rayParams())
+    if not hit then return false end
+    local best, bestD = nil, 14
+    for _, p in ipairs(doorPrompts) do
+        if p.Parent and p.Enabled then
+            local pp = posOf(p)
+            if pp then
+                local d = math.min((pp - hit.Position).Magnitude, (pp - root.Position).Magnitude)
+                if d < bestD then best, bestD = p, d end
+            end
+        end
+    end
+    if not best then return false end
+    local st = doorState(best)
+    if st == "open" then return false end
+    local rec = doorFired[best] or {n = 0, t = 0}
+    if tick() - rec.t > 10 then rec = {n = 0, t = 0} end
+    if rec.n >= (st == "closed" and 1 or 2) then return false end
+    if rec.n > 0 and tick() - rec.t < 0.9 then return false end
+    rec.n = rec.n + 1
+    rec.t = tick()
+    doorFired[best] = rec
+    pressPrompt(best)
+    dbg("door toggled, state was", tostring(st))
+    return true
+end
+
+local function computeWaypoints(from, to)
+    local ok, wps = pcall(function()
+        local path = PathfindingService:CreatePath({AgentRadius = 2.2, AgentHeight = 5, AgentCanJump = true, WaypointSpacing = 4})
+        path:ComputeAsync(from, to)
+        if path.Status == Enum.PathStatus.Success then return path:GetWaypoints() end
+        return nil
+    end)
+    if ok and wps and #wps > 1 then return wps end
+    return nil
+end
+
+local function steerToward(pos, goal)
+    local toGoal = Vector3.new(goal.X - pos.X, 0, goal.Z - pos.Z)
+    local dist = toGoal.Magnitude
+    if dist < 0.5 then return goal end
+    toGoal = toGoal.Unit
+    local best, bestScore, bestLen
+    for a = 0, 337, 22.5 do
+        local rad = math.rad(a)
+        local dir = Vector3.new(math.cos(rad), 0, math.sin(rad))
+        local len = math.min(clearance(pos, dir, 22) - 1.5, 16, dist)
+        if len > 2.5 then
+            local score = dir:Dot(toGoal) * 4 + len / 16 * 1.5
+            if lastSteerDir then score = score + dir:Dot(lastSteerDir) * 1.2 end
+            if not best or score > bestScore then best, bestScore, bestLen = dir, score, len end
+        end
+    end
+    if best then
+        lastSteerDir = best
+        return pos + best * bestLen
+    end
+    return goal
+end
+
+local function navigate(goal, opts)
+    opts = opts or {}
+    local my = session
+    local deadline = tick() + (opts.maxTime or 60)
+    local arriveDist = opts.stopDist or 3
+    local wps, idx = nil, 2
+    local lastPlan, lastCut = 0, 0
+    local needReplan, usePath, failedPlans = true, true, 0
+    local lastPos, lastCheck, stuck = nil, tick(), 0
+    local p1, p2 = rng:NextNumber(0, 6.28), rng:NextNumber(0, 6.28)
+    local f1, f2 = rng:NextNumber(0.45, 0.85), rng:NextNumber(1.2, 2.0)
+    local amp = rng:NextNumber(0.9, 1.6)
+    local nextStutter = tick() + rng:NextNumber(4, 9)
+    lastSteerDir = nil
+
+    while true do
+        RS.Heartbeat:Wait()
+        if dead() or not FH.aiScientist or my ~= session then return "aborted" end
+        local root, hum = myRoot(), myHum()
+        if not (root and hum) or hum.Health <= 0 then return "aborted" end
+        if opts.shouldStop and opts.shouldStop() then return "aborted" end
+        local pos = root.Position
+        local dGoal = (pos - goal).Magnitude
+        local arrived
+        if opts.arrived then arrived = opts.arrived(pos) else arrived = dGoal <= arriveDist end
+        if arrived then return "arrived" end
+        if tick() > deadline then return "timeout" end
+        if opts.onTick then opts.onTick(dGoal) end
+
+        if usePath and (needReplan or not wps or tick() - lastPlan > 7) then
+            wps = computeWaypoints(pos, goal)
+            lastPlan = tick()
+            idx = 2
+            needReplan = false
+            if not wps then
+                failedPlans = failedPlans + 1
+                if failedPlans >= 2 then usePath = false end
+            else
+                failedPlans = 0
+            end
+            continue
+        end
+
+        local target
+        if wps then
+            while idx < #wps and flatDist(pos, wps[idx].Position) < 3.2 do idx = idx + 1 end
+            if tick() - lastCut > 0.12 then
+                lastCut = tick()
+                for j = math.min(#wps, idx + 8), idx + 1, -1 do
+                    local w = wps[j]
+                    if w.Action ~= Enum.PathWaypointAction.Jump and clearLine(pos, w.Position) then
+                        idx = j
+                        break
+                    end
+                end
+            end
+            local w = wps[idx]
+            target = w.Position
+            if w.Action == Enum.PathWaypointAction.Jump and flatDist(pos, target) < 5 then hum.Jump = true end
+            if idx >= #wps and flatDist(pos, target) < 3 then target = goal end
+        else
+            target = steerToward(pos, goal)
+        end
+
+        local toT = Vector3.new(target.X - pos.X, 0, target.Z - pos.Z)
+        if not opts.noWeave and toT.Magnitude > 6 and dGoal > 10 then
+            local perp = Vector3.new(-toT.Z, 0, toT.X).Unit
+            local t = tick()
+            local lat = (math.sin(t * f1 + p1) * 0.65 + math.sin(t * f2 + p2) * 0.35) * amp
+            local sideDir = lat >= 0 and perp or -perp
+            if clearance(pos, sideDir, math.abs(lat) + 2) > math.abs(lat) + 1.2 then
+                target = target + perp * lat
+            end
+        end
+
+        hum:MoveTo(target)
+
+        local far = dGoal > 40 or opts.force
+        setSprint(opts.sprint ~= false and far and wantSprintCached(opts.emergency))
+
+        if not opts.noPause and tick() > nextStutter and dGoal > 20 then
+            setSprint(false)
+            hum:MoveTo(pos)
+            task.wait(rng:NextNumber(0.12, 0.35))
+            nextStutter = tick() + rng:NextNumber(4, 10)
+        end
+
+        if tick() - lastCheck >= 0.4 then
+            if lastPos and (pos - lastPos).Magnitude < 0.8 then stuck = stuck + 1 else stuck = 0 end
+            lastPos, lastCheck = pos, tick()
+            if stuck >= 1 then
+                local sdir = Vector3.new(target.X - pos.X, 0, target.Z - pos.Z)
+                if sdir.Magnitude > 0.1 then
+                    sdir = sdir.Unit
+                    if opts.onStuck then opts.onStuck() end
+                    if tryDoor(sdir) then
+                        task.wait(0.6)
+                    else
+                        local side = (stuck % 2 == 0) and Vector3.new(-sdir.Z, 0, sdir.X) or Vector3.new(sdir.Z, 0, -sdir.X)
+                        hum:MoveTo(pos + side * 5 + sdir * 2)
+                        hum.Jump = true
+                        task.wait(0.3)
+                    end
+                end
+                if stuck >= 3 then
+                    needReplan, usePath, failedPlans, stuck = true, true, 0, 0
+                end
+            end
+        end
+    end
+end
+
+local function fleeStep(pos, expPos, prevDir)
+    local toExp = Vector3.new(expPos.X - pos.X, 0, expPos.Z - pos.Z)
+    local expDist = toExp.Magnitude
+    local toExpU = expDist > 0.1 and toExp.Unit or Vector3.new(0, 0, 1)
+    local best, bestScore, bestLen
+    for a = 0, 337, 22.5 do
+        local rad = math.rad(a)
+        local dir = Vector3.new(math.cos(rad), 0, math.sin(rad))
+        local len = math.min(clearance(pos, dir, 40) - 1.5, 28)
+        if len > 3 then
+            local endp = pos + dir * len
+            local gain = Vector3.new(endp.X - expPos.X, 0, endp.Z - expPos.Z).Magnitude - expDist
+            local score = gain + len * 0.5
+            local toward = dir:Dot(toExpU)
+            if toward > 0.3 then score = score - 45 * toward end
+            if prevDir then score = score + dir:Dot(prevDir) * 7 end
+            score = score + rng:NextNumber(0, 4)
+            if not best or score > bestScore then best, bestScore, bestLen = dir, score, len end
+        end
+    end
+    return best, bestLen
+end
+
+local function openTask()
     local pg = LP:FindFirstChild("PlayerGui")
     if not pg then return nil end
-    for _, n in ipairs({"TaskGuiMap1", "TaskGuiMap2", "TaskGuiMap3"}) do
-        local g = pg:FindFirstChild(n)
-        if g and g.Enabled then return n end
+    for _, t in ipairs(TASK_GUIS) do
+        local g = pg:FindFirstChild(t.name)
+        if g and g.Enabled then
+            local m = g:FindFirstChild(t.main)
+            if m and m.Visible then return t.label end
+        end
     end
     return nil
 end
 
 task.spawn(function()
     local TR = RST:WaitForChild("TaskRemote", 20)
-    if not TR then return end
-    TR.OnClientEvent:Connect(function(action, taskId)
+    if not TR or dead() then return end
+    track(TR.OnClientEvent:Connect(function(action, taskId)
         if action == "OpenGui" then
             currentTaskId = taskId
-        elseif action == "EndTask" and taskId == currentTaskId then
+        elseif action == "EndTask" then
             currentTaskId = nil
         end
-    end)
+    end))
 end)
 
 local function leaveTask()
-    if openTaskGui() and currentTaskId then
-        local TR = RST:FindFirstChild("TaskRemote")
-        if TR then pcall(function() TR:FireServer("LeaveTask", currentTaskId) end) end
+    if not openTask() then return end
+    local TR = RST:FindFirstChild("TaskRemote")
+    if TR and currentTaskId then
+        pcall(function() TR:FireServer("LeaveTask", currentTaskId) end)
         dbg("left task", currentTaskId)
+    else
+        local pg = LP:FindFirstChild("PlayerGui")
+        for _, t in ipairs(TASK_GUIS) do
+            local g = pg and pg:FindFirstChild(t.name)
+            if g and g.Enabled then g.Enabled = false end
+        end
     end
 end
 
-local function faceAndApproach(prompt)
-    local root = myRoot()
-    local pp = posOf(prompt)
-    if not (root and pp) then return end
-    local maxDist = prompt.MaxActivationDistance or 10
-    local d = (root.Position - pp).Magnitude
-    if d > maxDist * 0.7 then
-        local dir = (pp - root.Position)
-        if dir.Magnitude > 0.1 then
-            local target = pp - dir.Unit * (maxDist * 0.4)
-            myHum():MoveTo(Vector3.new(target.X, root.Position.Y, target.Z))
-            task.wait(0.4)
+local function collect(roots)
+    local billboards, prompts, n = {}, {}, 0
+    for _, root in ipairs(roots) do
+        for _, d in ipairs(root:GetDescendants()) do
+            n = n + 1
+            if d:IsA("BillboardGui") then
+                table.insert(billboards, d)
+            elseif d:IsA("ProximityPrompt") then
+                table.insert(prompts, d)
+            end
+            if n % 700 == 0 then task.wait() end
         end
     end
-    root = myRoot()
-    if root then
-        local look = Vector3.new(pp.X, root.Position.Y, pp.Z)
-        pcall(function() root.CFrame = CFrame.lookAt(root.Position, look) end)
-    end
+    return billboards, prompts
 end
 
-local function triggerPrompt(prompt)
-    faceAndApproach(prompt)
-    local hold = prompt.HoldDuration or 0
-    local function success()
-        return openTaskGui() ~= nil or currentTaskId ~= nil
+local function inCharacter(inst)
+    local cur = inst.Parent
+    for _ = 1, 6 do
+        if not cur or cur == workspace then return false end
+        if cur:FindFirstChildOfClass("Humanoid") then return true end
+        cur = cur.Parent
     end
-
-    pcall(function()
-        prompt:InputHoldBegin()
-        task.wait(hold + rng:NextNumber(0.1, 0.3))
-        prompt:InputHoldEnd()
-    end)
-    local t0 = tick()
-    while tick() - t0 < 1.8 do
-        if success() then return true end
-        task.wait(0.1)
-    end
-
-    if fireproximityprompt then
-        pcall(fireproximityprompt, prompt)
-        t0 = tick()
-        while tick() - t0 < 1.6 do
-            if success() then return true end
-            task.wait(0.1)
-        end
-    end
-
-    if firesignal then
-        pcall(firesignal, prompt.Triggered, LP)
-        t0 = tick()
-        while tick() - t0 < 1.4 do
-            if success() then return true end
-            task.wait(0.1)
-        end
-    end
-
     return false
 end
 
-local function scanStations()
-    local found = {}
-    local list = workspace:GetDescendants()
-    for i, d in ipairs(list) do
-        if d:IsA("BillboardGui") then
-            local tl = d:FindFirstChildWhichIsA("TextLabel", true)
-            local cur, total
-            if tl then cur, total = tl.Text:match("(%d+)%s*/%s*(%d+)") end
-            if cur then
-                local bpos = posOf(d)
-                local anc = d.Parent
-                local prompt
-                for _ = 1, 8 do
-                    if not anc or anc == workspace then break end
-                    local best, bestD = nil, math.huge
-                    for _, x in ipairs(anc:GetDescendants()) do
-                        if x:IsA("ProximityPrompt") then
-                            local pp = posOf(x)
-                            local dd = (pp and bpos) and (pp - bpos).Magnitude or 0
-                            if dd < bestD then best, bestD = x, dd end
-                        end
-                    end
-                    if best then
-                        prompt = best
-                        break
-                    end
-                    anc = anc.Parent
-                end
-                if prompt then
-                    local pp = posOf(prompt)
+local function buildStations(billboards, prompts)
+    local found, used = {}, {}
+    for _, b in ipairs(billboards) do
+        local tl = b:FindFirstChildWhichIsA("TextLabel", true)
+        local cur, total
+        if tl then cur, total = tl.Text:match("^%s*(%d+)%s*/%s*(%d+)%s*$") end
+        if cur and tonumber(total) == 4 and not inCharacter(b) then
+            local bpos = posOf(b)
+            if bpos then
+                local best, bestD = nil, 30
+                for _, pr in ipairs(prompts) do
+                    local pp = posOf(pr)
                     if pp then
-                        found[prompt] = {prompt = prompt, pos = pp, cur = tonumber(cur), total = tonumber(total)}
+                        local dd = (pp - bpos).Magnitude
+                        if dd < bestD then best, bestD = pr, dd end
                     end
+                end
+                if best then
+                    local label = "Task"
+                    for mapName, lbl in pairs(MAPS) do
+                        local m = workspace:FindFirstChild(mapName)
+                        if m and b:IsDescendantOf(m) then label = lbl end
+                    end
+                    found[best] = {prompt = best, pos = posOf(best), cur = tonumber(cur), total = tonumber(total), label = label}
+                    used[best] = true
                 end
             end
         end
-        if i % 800 == 0 then task.wait() end
     end
-    stations = found
-    lastScan = tick()
-    dbg("stations found:", (function() local n = 0 for _ in pairs(found) do n = n + 1 end return n end)())
+    return found, used
+end
+
+local function scanStations()
+    local roots = {}
+    for name in pairs(MAPS) do
+        local m = workspace:FindFirstChild(name)
+        if m then table.insert(roots, m) end
+    end
+    if #roots == 0 then table.insert(roots, workspace) end
+
+    local billboards, prompts = collect(roots)
+    local found, used = buildStations(billboards, prompts)
+    if next(found) == nil and roots[1] ~= workspace then
+        billboards, prompts = collect({workspace})
+        found, used = buildStations(billboards, prompts)
+    end
+
+    local doors = {}
+    for _, pr in ipairs(prompts) do
+        if not used[pr] and doorLike(pr) then table.insert(doors, pr) end
+    end
+    stations, doorPrompts, lastScan = found, doors, tick()
+    local count = 0
+    for _ in pairs(found) do count = count + 1 end
+    dbg("stations:", count, "doors:", #doors)
 end
 
 local function pickStation()
     local root = myRoot()
     if not root then return nil end
+    local _, expHRP = expInfo()
     local list = {}
     for prompt, s in pairs(stations) do
         if prompt.Parent and prompt.Enabled and s.cur < s.total and (failedUntil[prompt] or 0) < tick() then
-            table.insert(list, s)
+            if not expHRP or (s.pos - expHRP.Position).Magnitude > STATION_AVOID then
+                table.insert(list, s)
+            end
         end
     end
     if #list == 0 then return nil end
@@ -573,11 +659,79 @@ local function pickStation()
     return list[1]
 end
 
+local function farStation(expPos, pos)
+    local best, bestD = nil, 0
+    for _, s in pairs(stations) do
+        local d = (s.pos - expPos).Magnitude
+        if d > bestD and (s.pos - pos).Magnitude > 20 then best, bestD = s, d end
+    end
+    return best
+end
+
+local function approachPoints(st)
+    local root = myRoot()
+    local pts = {}
+    if not root then return pts end
+    local r = math.clamp((st.prompt.MaxActivationDistance or 10) * 0.5, 2.5, 6)
+    for a = 0, 315, 45 do
+        local rad = math.rad(a)
+        local dir = Vector3.new(math.cos(rad), 0, math.sin(rad))
+        local g = groundAt(st.pos + dir * r, st.pos.Y + 2)
+        if g then
+            local back = Vector3.new(st.pos.X - g.X, 0, st.pos.Z - g.Z)
+            if back.Magnitude > 0.1 and clearance(g, back.Unit, r) >= r - 2.2 then
+                table.insert(pts, g)
+            end
+        end
+    end
+    table.sort(pts, function(a, b)
+        return (a - root.Position).Magnitude < (b - root.Position).Magnitude
+    end)
+    return pts
+end
+
+local function triggerStation(prompt)
+    local root = myRoot()
+    local pp = posOf(prompt)
+    if root and pp then
+        pcall(function() root.CFrame = CFrame.lookAt(root.Position, Vector3.new(pp.X, root.Position.Y, pp.Z)) end)
+    end
+    for _ = 1, 3 do
+        if openTask() then return true end
+        pcall(function()
+            prompt:InputHoldBegin()
+            task.wait((prompt.HoldDuration or 0) + rng:NextNumber(0.08, 0.25))
+            prompt:InputHoldEnd()
+        end)
+        local t0 = tick()
+        while tick() - t0 < 1.4 do
+            if openTask() then return true end
+            task.wait(0.08)
+        end
+        if fireproximityprompt then
+            pcall(fireproximityprompt, prompt)
+            t0 = tick()
+            while tick() - t0 < 1.2 do
+                if openTask() then return true end
+                task.wait(0.08)
+            end
+        end
+        if shouldFlee() then return false end
+    end
+    return false
+end
+
 local function waitTaskEnd(my)
-    setStatus("Playing the minigame")
-    local t0 = tick()
-    while FH.aiScientist and my == session and openTaskGui() do
-        task.wait(0.15)
+    local t0, missing = tick(), 0
+    while FH.aiScientist and my == session and not dead() do
+        local cur = openTask()
+        if cur then
+            missing = 0
+            setStatus("Doing the " .. cur .. " task")
+        else
+            missing = missing + 1
+            if missing >= 3 then return end
+        end
         local d = select(2, shouldFlee())
         if d and d <= HARD_DIST then
             leaveTask()
@@ -587,43 +741,51 @@ local function waitTaskEnd(my)
             leaveTask()
             return
         end
+        task.wait(0.15)
     end
 end
 
 local function doStation(st, my)
     local prompt = st.prompt
-    if not (prompt and prompt.Parent and prompt.Enabled) then return "skip" end
-
-    setStatus("Heading to a task")
-    local stop = math.clamp((prompt.MaxActivationDistance or 10) * 0.55, 3, 7)
-    local res = walkTo(st.pos, {
-        sprint = true, stopDist = stop, maxTime = 75,
-        onStuck = function() setStatus("Stuck - trying another way") end,
-        shouldStop = function() local f = shouldFlee() return f end
-    })
+    if not (prompt and prompt.Parent and prompt.Enabled) then
+        failedUntil[prompt] = tick() + 8
+        return "skip"
+    end
+    local label = st.label
+    local pts = approachPoints(st)
+    local arriveR = math.max(3, (prompt.MaxActivationDistance or 10) - 1.6)
+    local res = "failed"
+    for i = 1, math.max(1, math.min(2, #pts)) do
+        local goalPt = pts[i] or st.pos
+        res = navigate(goalPt, {
+            sprint = true, maxTime = 80, stopDist = 3.5,
+            arrived = (not pts[i]) and function(pos) return (pos - st.pos).Magnitude <= arriveR end or nil,
+            onTick = function(d) setStatus("Walking to " .. label .. " (" .. math.floor(d) .. " studs)") end,
+            onStuck = function() setStatus("Blocked - finding a way around") end,
+            shouldStop = function() local f = shouldFlee() return f end
+        })
+        if res == "arrived" or res == "aborted" then break end
+    end
     setSprint(false)
     if res ~= "arrived" then
-        failedUntil[prompt] = tick() + (res == "aborted" and 3 or 25)
+        failedUntil[prompt] = tick() + (res == "aborted" and 2 or 30)
         return res
     end
 
-    task.wait(rng:NextNumber(0.35, 1.2))
-    if not prompt.Enabled then return "skip" end
-
-    setStatus("Starting the task")
-    local ok = false
-    for attempt = 1, 3 do
-        if triggerPrompt(prompt) then ok = true break end
-        if shouldFlee() then return "aborted" end
-        task.wait(0.3)
+    task.wait(rng:NextNumber(0.3, 1.0))
+    if not prompt.Enabled then
+        failedUntil[prompt] = tick() + 10
+        return "skip"
     end
-    if not ok then
+
+    setStatus("Starting the " .. label .. " task")
+    if not triggerStation(prompt) then
         failedUntil[prompt] = tick() + 25
         return "failed"
     end
 
     waitTaskEnd(my)
-    task.wait(rng:NextNumber(0.4, 1.4))
+    task.wait(rng:NextNumber(0.4, 1.2))
     lastScan = 0
     return "done"
 end
@@ -631,82 +793,81 @@ end
 local function flee(my)
     setStatus("Running from the Experiment!")
     leaveTask()
-    local safeSince = nil
-    while FH.aiScientist and my == session and alive() do
+    local safeSince, prevDir, corneredSince = nil, nil, nil
+    local lastPos, lastCheck, stuck = nil, tick(), 0
+    while FH.aiScientist and my == session and alive() and not dead() do
         local p, hrp = expInfo()
-        local root = myRoot()
-        if not (p and root) then break end
-        local d = (root.Position - hrp.Position).Magnitude
+        local root, hum = myRoot(), myHum()
+        if not (p and root and hum) then break end
+        local pos = root.Position
+        local d = (pos - hrp.Position).Magnitude
         if d > SAFE_DIST and not canSee(hrp) then
             safeSince = safeSince or tick()
-            if tick() - safeSince > 2.5 then break end
+            if tick() - safeSince > 2 then break end
         else
             safeSince = nil
         end
 
         local emergency = d < HARD_DIST
-        local cands = pickFleePoint(root, hrp.Position)
-        local moved = false
-        for i = 1, math.min(3, #cands) do
-            tryOpenNearbyDoor(cands[i].p)
-            local res = walkTo(cands[i].p, {
-                sprint = true, force = true, emergency = emergency, maxTime = 1.8,
-                stopDist = 4, noPause = true, requirePath = true,
-                onStuck = function() setStatus("Blocked - looking for a way out") end
-            })
-            if res ~= "nopath" then
-                moved = true
-                break
+        local dir, len = fleeStep(pos, hrp.Position, prevDir)
+        if dir then
+            corneredSince = nil
+            prevDir = dir
+            hum:MoveTo(pos + dir * len)
+        else
+            corneredSince = corneredSince or tick()
+            local away = Vector3.new(pos.X - hrp.Position.X, 0, pos.Z - hrp.Position.Z)
+            if away.Magnitude < 0.1 then away = Vector3.new(1, 0, 0) end
+            away = away.Unit
+            if not tryDoor(away) then
+                hum.Jump = true
+                hum:MoveTo(pos + Vector3.new(-away.Z, 0, away.X) * 8)
+            end
+            if tick() - corneredSince > 1.2 then
+                local far = farStation(hrp.Position, pos)
+                if far then
+                    navigate(far.pos, {sprint = true, force = true, emergency = true, maxTime = 4, stopDist = 8, noWeave = true, noPause = true})
+                    corneredSince = nil
+                end
             end
         end
-        if not moved then
-            local dirv = Vector3.new(root.Position.X - hrp.Position.X, 0, root.Position.Z - hrp.Position.Z)
-            if dirv.Magnitude < 1 then dirv = Vector3.new(1, 0, 0) end
-            local target = root.Position + dirv.Unit * 55
-            tryOpenNearbyDoor(target)
-            walkTo(target, {
-                sprint = true, force = true, emergency = emergency, maxTime = 1.8,
-                stopDist = 4, noPause = true,
-                onStuck = function() setStatus("Blocked - looking for a way out") end
-            })
+        setSprint(wantSprintCached(emergency))
+
+        if tick() - lastCheck >= 0.4 then
+            if lastPos and (pos - lastPos).Magnitude < 0.8 then stuck = stuck + 1 else stuck = 0 end
+            lastPos, lastCheck = pos, tick()
+            if stuck >= 1 then
+                if not tryDoor(prevDir or Vector3.new(1, 0, 0)) then hum.Jump = true end
+                prevDir = nil
+            end
         end
-        if FH.aiScientist and my == session and alive() then
-            setStatus("Running from the Experiment!")
-        end
-        task.wait()
+        setStatus("Running from the Experiment!")
+        task.wait(0.1)
     end
     setSprint(false)
 end
 
 local function idle(my)
-    setStatus("Idle - staying safe")
-    local root = myRoot()
+    local root, hum = myRoot(), myHum()
     local p, hrp = expInfo()
-    if root and hrp then
-        local d = (root.Position - hrp.Position).Magnitude
-        if d < IDLE_KEEP then
-            local cands = pickFleePoint(root, hrp.Position)
-            if cands[1] then
-                walkTo(cands[1].p, {sprint = false, maxTime = 8, stopDist = 5})
-            end
-            return
-        end
+    if root and hum and hrp and (root.Position - hrp.Position).Magnitude < IDLE_KEEP then
+        setStatus("Keeping distance from the Experiment")
+        local dir, len = fleeStep(root.Position, hrp.Position, nil)
+        if dir then hum:MoveTo(root.Position + dir * math.min(len, 14)) end
+        task.wait(0.4)
+        return
     end
-    if root and rng:NextNumber() < 0.08 then
-        local a = rng:NextNumber(0, 6.28)
-        local p2 = groundAt(root.Position + Vector3.new(math.cos(a), 0, math.sin(a)) * rng:NextNumber(6, 14))
-        if p2 then walkTo(p2, {sprint = false, maxTime = 6, stopDist = 3}) end
-    end
-    task.wait(rng:NextNumber(0.4, 1.2))
+    setStatus(next(stations) and "Waiting for tasks" or "Looking for tasks")
+    task.wait(rng:NextNumber(0.5, 1.2))
 end
 
 local function mainLoop(my)
     setStatus("Starting up...")
-    task.wait(rng:NextNumber(0.6, 1.4))
+    task.wait(rng:NextNumber(0.6, 1.2))
     scanStations()
 
-    while FH.aiScientist and my == session do
-        task.wait(0.12)
+    while FH.aiScientist and my == session and not dead() do
+        task.wait(0.1)
         if not alive() then
             setStatus("Waiting to respawn")
             setSprint(false)
@@ -718,14 +879,13 @@ local function mainLoop(my)
             continue
         end
 
-        local fleeNow, d = shouldFlee()
+        local fleeNow = shouldFlee()
         if fleeNow then
-            if d and d > 55 then task.wait(rng:NextNumber(0.2, 0.55)) end
             flee(my)
-        elseif openTaskGui() then
+        elseif openTask() then
             waitTaskEnd(my)
         else
-            if tick() - lastScan > 5 then scanStations() end
+            if tick() - lastScan > 6 then scanStations() end
             local st = pickStation()
             if st then
                 doStation(st, my)
@@ -783,7 +943,7 @@ local function setAI(v)
         local my = session
         task.spawn(function() mainLoop(my) end)
         task.spawn(function()
-            while FH.aiScientist and my == session do
+            while FH.aiScientist and my == session and not dead() do
                 task.wait(0.5)
                 if enforce() and FH.pestana == "Scientist" then
                     if FH.notify then FH.notify("Sasha Autopilot", "Those helpers are locked on while Sasha plays", "info") end
@@ -800,7 +960,7 @@ local function setAI(v)
 end
 
 task.spawn(function()
-    while true do
+    while not dead() do
         task.wait(1)
         if FH.sashaAutoActivate and not FH.aiScientist and alive() and isScientist() then
             setAI(true)
