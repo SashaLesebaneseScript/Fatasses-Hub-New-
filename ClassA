@@ -54,17 +54,6 @@ task.spawn(function()
     end
 end)
 
-task.spawn(function()
-    while true do
-        task.wait(0.5)
-        if not HealEv then continue end
-        local wants = FH.on.autoHeal or FH.on.autoHealSelf or FH.on.jackpot
-        if wants and not cooldownIsReady() and not FH.healTarget then
-            pcall(function() HealEv:FireServer("RequestCooldownCheck") end)
-        end
-    end
-end)
-
 local function isExperimentPlayer(p)
     local ex = p:FindFirstChild("Experiment")
     if ex and ex:IsA("BoolValue") and ex.Value == true then return true end
@@ -123,12 +112,14 @@ local function getCooldownLabel()
     return btn and btn:FindFirstChild("CooldownText")
 end
 
-FH.track(RS.Heartbeat:Connect(function()
+if FH.classACooldownConn then FH.classACooldownConn:Disconnect() end
+FH.classACooldownConn = RS.Heartbeat:Connect(function()
     if cooldownLockedUntil <= tick() then return end
     local label = getCooldownLabel()
     if not label then return end
     label.Text = tostring(math.max(0, math.ceil(cooldownLockedUntil - tick())))
-end))
+end)
+if FH.track then FH.track(FH.classACooldownConn) end
 
 local healStartedAt = nil
 
@@ -251,13 +242,29 @@ local function pickJackpotTarget()
 end
 
 if FH.jackpotConn then FH.jackpotConn:Disconnect() end
-FH.jackpotConn = FH.track(RS.Heartbeat:Connect(function()
+FH.jackpotConn = RS.Heartbeat:Connect(function()
     if not FH.on.jackpot or not HealEv then return end
     local target = pickJackpotTarget()
     if not target then return end
     pcall(function() HealEv:FireServer("HealTick", target) end)
     pcall(function() HealEv:FireServer("GiveSpeedBoost") end)
-end))
+end)
+if FH.track then FH.track(FH.jackpotConn) end
+
+FH.est["I JUST HIT THE JACKPOOOOTTTTTT"] = false
+FH.est["Auto Heal Self"] = false
+FH.sashaForceSelfHeal = FH.sashaForceSelfHeal or false
+
+task.spawn(function()
+    while true do
+        task.wait(0.3)
+        if FH.sashaForceSelfHeal and not FH.on.autoHealSelf then
+            FH.on.autoHealSelf = true
+            FH.est["Auto Heal Self"] = true
+            if FH.pestana == "Class A" then pcall(FH.panel) end
+        end
+    end
+end)
 
 local origPanel = FH.panel
 FH.panel = function()
@@ -265,7 +272,7 @@ FH.panel = function()
     if FH.pestana ~= "Class A" then return end
     local opt = FH.crearOpcion
     opt("Auto Heal", function(v) FH.on.autoHeal = v end)
-    opt("Auto Heal Self", function(v) FH.on.autoHealSelf = v end)
+    opt("Auto Heal Self", function(v) FH.on.autoHealSelf = v or FH.sashaForceSelfHeal end)
     opt("I JUST HIT THE JACKPOOOOTTTTTT", function(v) FH.on.jackpot = v end)
 end
 FH.p4 = true
