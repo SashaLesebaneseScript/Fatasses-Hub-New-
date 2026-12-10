@@ -76,8 +76,27 @@ local function release()
     if FH.pestana == "Class S" then pcall(FH.panel) end
 end
 
+local function hasClearLOS(from, to)
+    local blockers = {LP.Character}
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    for _ = 1, 6 do
+        params.FilterDescendantsInstances = blockers
+        local r = workspace:Raycast(from, to - from, params)
+        if not r then return true end
+        if r.Instance:IsDescendantOf(LP.Character) then return true end
+        local expPlayer = FH.getExperiment and FH.getExperiment()
+        if expPlayer and expPlayer.Character and r.Instance:IsDescendantOf(expPlayer.Character) then return true end
+        if r.Instance.CanCollide and r.Instance.Transparency < 0.6 then
+            return false
+        end
+        table.insert(blockers, r.Instance)
+    end
+    return false
+end
+
 local function pickSpot(expPos, myPos)
-    local ring = Core.lms and 85 or 65
+    local ring = Core.isLMS() and 85 or 65
     local list = {}
     local eye = expPos + Vector3.new(0, 1.5, 0)
     for a = 0, 337.5, 22.5 do
@@ -85,7 +104,7 @@ local function pickSpot(expPos, myPos)
         local dir = Vector3.new(math.cos(rad), 0, math.sin(rad))
         for _, r in ipairs({ring - 14, ring, ring + 16}) do
             local g = Core.groundAt(expPos + dir * r, expPos.Y + 1.5)
-            if g and Core.rayClear(g + Vector3.new(0, 1.5, 0), eye) then
+            if g and hasClearLOS(g + Vector3.new(0, 1.5, 0), eye) then
                 local score = -Core.flatDist(g, myPos) * 0.6 - math.abs(r - ring) * 0.4 + rng:NextNumber(0, 4)
                 table.insert(list, {p = g, s = score})
             end
@@ -98,6 +117,9 @@ local function pickSpot(expPos, myPos)
     return list[1] and list[1].p or nil
 end
 
+local LOST_LOS_TIME = 2
+local lostLosSince = nil
+
 local function mainLoop(my)
     local function active() return FH.aiClassS and my == session and not dead() end
     Core.setProfile("classS")
@@ -106,7 +128,6 @@ local function mainLoop(my)
     Core.scan(true)
     local holdStart, noEngageUntil = nil, 0
     local spot, spotAt = nil, 0
-    local hide, hideAt = nil, 0
 
     while active() do
         task.wait(0.08)
@@ -129,15 +150,31 @@ local function mainLoop(my)
         local ready = gunReady() and tick() >= noEngageUntil
 
         if aiming then
-            holdStart = nil
+            if hrp then
+                local eye = root.Position + Vector3.new(0, 1.5, 0)
+                local hasLOS = hasClearLOS(eye, hrp.Position)
+                if hasLOS then
+                    lostLosSince = nil
+                elseif FH.autoUnAim then
+                    lostLosSince = lostLosSince or tick()
+                    if tick() - lostLosSince >= LOST_LOS_TIME then
+                        local S = FH.classS
+                        if S then S.autoAim = false; task.delay(0.2, function() if S then S.autoAim = true end) end
+                        lostLosSince = nil
+                        noEngageUntil = tick() + 1.5
+                        setStatus("Lost line of sight - breaking aim")
+                    end
+                end
+            end
             Core.setSprint(false)
             hum:MoveTo(root.Position)
-            setStatus(Core.lms and "LMS: shooting the Experiment" or "Aiming at the Experiment")
+            setStatus(Core.isLMS() and "LMS: shooting the Experiment" or "Aiming at the Experiment")
         elseif level >= 1 and not (ready and los and d >= 20) then
+            lostLosSince = nil
             holdStart = nil
             Core.flee({active = active, status = setStatus, shouldStop = isAiming})
         elseif ready and hrp then
-            local minShoot = Core.lms and 55 or 42
+            local minShoot = Core.isLMS() and 55 or 42
             if los and d >= minShoot and d <= 400 then
                 holdStart = holdStart or tick()
                 Core.setSprint(false)
@@ -173,21 +210,9 @@ local function mainLoop(my)
                 task.wait(0.3)
             else
                 local cd = cooldownText()
-                setStatus(tonumber(cd) and ("Cooldown " .. cd .. "s: staying out of sight") or "Staying out of sight")
-                if not hide or tick() - hideAt > 3 or Core.flatDist(hide, hrp.Position) < 32 then
-                    hide = Core.pickHideSpot(hrp.Position, root.Position)
-                    hideAt = tick()
-                end
-                if hide and Core.flatDist(root.Position, hide) > 6 then
-                    Core.navigate(hide, {
-                        active = active, maxTime = 5, stopDist = 5, sprint = true,
-                        shouldStop = function() return isAiming() or (Core.threat()) >= 1 end,
-                        onStuck = function() setStatus("Blocked - finding a way around") end
-                    })
-                else
-                    Core.setSprint(false)
-                    task.wait(0.25)
-                end
+                setStatus(tonumber(cd) and ("Cooldown " .. cd .. "s: waiting") or "Waiting for cooldown")
+                Core.setSprint(false)
+                task.wait(0.25)
             end
         end
     end
@@ -232,6 +257,15 @@ task.spawn(function()
     end
 end)
 
+FH.autoUnAim = false
+local origAutoUnAimPanel = FH.panel
+FH.panel = function()
+    origAutoUnAimPanel()
+    if FH.pestana == "Class S" then
+        FH.crearOpcion("Auto Un-Aim", function(v) FH.autoUnAim = v end)
+    end
+end
+
 local origPanel = FH.panel
 FH.panel = function()
     origPanel()
@@ -254,6 +288,6 @@ FH.panel = function()
     end)
     FH.crearOpcion("Auto Activate when you're Class S", function(v) FH.sashaClassSAuto = v end)
     Core.statsCard(tracker, red)
-    Core.infoCard("While it is on, Aimlock, Auto Aim, Auto Shoot and Silent Aim are forced on. Sasha stays away from the Experiment, goes to a line of sight when the gun is ready, shoots and runs again. It never does tasks. Class S only.")
+    Core.infoCard("While it is on, Aimlock, Auto Aim, Auto Shoot and Silent Aim are forced on. Sasha stays away from the Experiment, goes to a line of sight when the gun is ready, shoots and runs again. She never hides or does tasks.")
 end
 FH.p12 = true
