@@ -1,0 +1,187 @@
+local FH = getgenv().FH
+if not FH or not FH.p1 or FH.p13 then return end
+local Core = FH.sashaCore
+if not Core then return end
+local RS, PL, LP = FH.RS, FH.PL, FH.LP
+local C = FH.C
+local rng, dead = Core.rng, Core.dead
+
+FH.aiClassA = false
+FH.aiClassAStatus = "Off"
+FH.sashaClassAAuto = false
+FH.sashaForceSelfHeal = false
+
+local session = 0
+local statusLabel = nil
+local tracker = Core.newTracker()
+
+local function setStatus(t)
+    FH.aiClassAStatus = t
+    if statusLabel and statusLabel.Parent then statusLabel.Text = t end
+end
+
+local function healingGui()
+    local pg = LP:FindFirstChild("PlayerGui")
+    return pg and pg:FindFirstChild("HealingGui")
+end
+
+local function isClassA()
+    local g = healingGui()
+    return g ~= nil and g:FindFirstChild("HealingButton") ~= nil
+end
+
+local function findLowHP()
+    local root = Core.myRoot()
+    if not root then return nil end
+    local best, bestDist = nil, math.huge
+    for _, p in ipairs(PL:GetPlayers()) do
+        if p ~= LP then
+            local c = p.Character
+            local hum = c and c:FindFirstChildOfClass("Humanoid")
+            local hrp = c and c:FindFirstChild("HumanoidRootPart")
+            if hum and hrp and hum.Health > 0 and hum.Health <= 25 then
+                local ex = p:FindFirstChild("Experiment")
+                if not (ex and ex.Value == true) then
+                    local d = (root.Position - hrp.Position).Magnitude
+                    if d < bestDist then best, bestDist = {player = p, hrp = hrp}, d end
+                end
+            end
+        end
+    end
+    return best, bestDist
+end
+
+local function mainLoop(my)
+    local function active() return FH.aiClassA and my == session and not dead() end
+    Core.setProfile("scientist")
+    setStatus("Starting up...")
+    task.wait(rng:NextNumber(0.5, 1.0))
+
+    while active() do
+        task.wait(0.15)
+        local root, hum = Core.myRoot(), Core.myHum()
+        if not Core.alive() or not root or not hum then
+            setStatus("Waiting to respawn")
+            Core.setSprint(false)
+            continue
+        end
+        if not isClassA() then
+            setStatus("Paused: you are not Class A")
+            Core.setSprint(false)
+            continue
+        end
+        Core.updateLMS()
+        local level = Core.threat()
+        if level >= 1 then
+            Core.flee({active = active, status = setStatus})
+        else
+            local low, d = findLowHP()
+            if low and d and d > 20 then
+                setStatus("Going to heal " .. low.player.Name .. " (low HP)")
+                Core.navigate(low.hrp.Position, {
+                    active = active, sprint = true, maxTime = 30, stopDist = 15,
+                    shouldStop = function() return (Core.threat()) >= 1 end,
+                    onStuck = function() setStatus("Blocked - finding a way around") end
+                })
+                Core.setSprint(false)
+            elseif low then
+                setStatus("Healing " .. low.player.Name)
+                Core.setSprint(false)
+                task.wait(0.3)
+            else
+                setStatus("Waiting near teammates")
+                Core.setSprint(false)
+                task.wait(rng:NextNumber(0.4, 0.9))
+            end
+        end
+    end
+    Core.setSprint(false)
+end
+
+local function enforce()
+    local changed = false
+    if not FH.on.autoHeal then FH.on.autoHeal = true; changed = true end
+    if not FH.est["Auto Heal"] then FH.est["Auto Heal"] = true; changed = true end
+    if FH.on.jackpot then FH.on.jackpot = false; changed = true end
+    if FH.est["I JUST HIT THE JACKPOOOOTTTTTT"] then FH.est["I JUST HIT THE JACKPOOOOTTTTTT"] = false; changed = true end
+    if FH.sashaForceSelfHeal and not FH.on.autoHealSelf then
+        FH.on.autoHealSelf = true
+        FH.est["Auto Heal Self"] = true
+        changed = true
+    elseif not FH.sashaForceSelfHeal and FH.on.autoHealSelf then
+        FH.on.autoHealSelf = false
+        FH.est["Auto Heal Self"] = false
+        changed = true
+    end
+    return changed
+end
+
+local function release()
+    Core.setSprint(false)
+    FH.on.autoHeal = false
+    FH.est["Auto Heal"] = false
+    if FH.pestana == "Class A" then pcall(FH.panel) end
+end
+
+local function setAI(v)
+    if v then
+        if not isClassA() then return false, "Class A only" end
+        session = session + 1
+        FH.aiClassA = true
+        tracker:start()
+        enforce()
+        local my = session
+        task.spawn(function() mainLoop(my) end)
+        task.spawn(function()
+            while FH.aiClassA and my == session and not dead() do
+                task.wait(0.5)
+                if enforce() and FH.pestana == "Class A" then
+                    if FH.notify then FH.notify("Sasha Autopilot", "Auto Heal is locked on, tasks are skipped", "info") end
+                    pcall(FH.panel)
+                end
+            end
+        end)
+    else
+        session = session + 1
+        FH.aiClassA = false
+        tracker:stop()
+        release()
+        setStatus("Off")
+    end
+end
+
+task.spawn(function()
+    while not dead() do
+        task.wait(1)
+        if FH.sashaClassAAuto and not FH.aiClassA and Core.alive() and isClassA() then
+            setAI(true)
+        end
+    end
+end)
+
+local origPanel = FH.panel
+FH.panel = function()
+    origPanel()
+    statusLabel = nil
+    if FH.pestana ~= "Sasha Autopilot" then return end
+    local blue = Color3.fromRGB(90, 170, 255)
+    FH.crearSeccion("Sasha Auto Class A")
+    statusLabel = Core.statusCard(blue, FH.aiClassAStatus or "Off")
+    FH.crearOpcion("Sasha Auto Class A", function(v)
+        local ok, reason = setAI(v)
+        if ok == false then
+            if FH.est["Sasha Auto Class A"] then
+                task.defer(function()
+                    FH.est["Sasha Auto Class A"] = false
+                    if FH.pestana == "Sasha Autopilot" then pcall(FH.panel) end
+                end)
+            end
+            return false, reason
+        end
+    end)
+    FH.crearOpcion("Auto Activate when you're Class A", function(v) FH.sashaClassAAuto = v end)
+    FH.crearOpcion("Sasha Keeps Self Heal On", function(v) FH.sashaForceSelfHeal = v end)
+    Core.statsCard(tracker, blue)
+    Core.infoCard("While it is on, Auto Heal is forced on and Sasha never does tasks: she looks for a survivor at 25 HP or less and goes to heal them. Jackpot and Auto Heal Self stay off by default; turn on \"Sasha Keeps Self Heal On\" if you want her to heal herself too when hurt. Class A only.")
+end
+FH.p13 = true
