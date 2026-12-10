@@ -251,7 +251,7 @@ local TIPS = {
     "Class S: aim first, then let Auto Shoot fire",
     "Pair Auto Aim with Aimlock for cleaner shots",
     "Silent Aim sends your shot where the Experiment will be",
-    "Auto Aim only fires up when the Experiment can see you",
+    "Auto Un-Aim lets go if you lose sight of the Experiment",
     "Hide Information masks your name everywhere",
     "Lock Open Button keeps the FH button in place",
     "ESP Players: red is the Experiment, green is nearby",
@@ -261,7 +261,8 @@ local TIPS = {
     "Auto Tube (Legit) solves the tube puzzle for you",
     "Legit Console Minigame repeats the pattern for you",
     "Anti Stun keeps stuns from slowing you down",
-    "Sasha Autopilot can play Scientist rounds for you",
+    "Sasha Autopilot can play a full round for you",
+    "Chat with Sasha in four languages, fully offline",
     "Every toggle pops up a small notification",
     "Tabs on the left, features on the right",
     "Take breaks and stretch your thumbs",
@@ -520,14 +521,12 @@ fr:GetPropertyChangedSignal("Visible"):Connect(function()
     end
 end)
 
-local TABS = {"ESP", "Halloween", "Scientist", "Sasha Autopilot", "Class A", "Class S", "Experiment", "Extra Stuff", "Utilities", "Features"}
-
 local TABS = {"ESP", "Halloween", "Scientist", "Sasha Autopilot", "Class A", "Class S", "Experiment", "Extra Stuff", "Utilities", "Sasha Chat", "Features"}
 local TAB_DESC = {
     ["ESP"] = "See tasks, players and lighting through walls",
     ["Halloween"] = "Seasonal candy tools",
     ["Scientist"] = "Task helpers and round tools",
-    ["Sasha Autopilot"] = "Sasha plays Scientist or Class S rounds for you",
+    ["Sasha Autopilot"] = "Sasha plays a full round for you",
     ["Class A"] = "Healing abilities and team support",
     ["Class S"] = "Aiming and shooting assistance",
     ["Experiment"] = "Killer-side combat tools",
@@ -537,17 +536,10 @@ local TAB_DESC = {
     ["Features"] = "A guide to every feature and how to use it"
 }
 local TAB_COLORS = {
-    Color3.fromRGB(255, 105, 180),
-    Color3.fromRGB(255, 150, 60),
-    Color3.fromRGB(110, 255, 150),
-    Color3.fromRGB(80, 230, 220),
-    Color3.fromRGB(90, 170, 255),
-    Color3.fromRGB(255, 80, 100),
-    Color3.fromRGB(180, 120, 255),
-    Color3.fromRGB(255, 220, 90),
-    Color3.fromRGB(200, 200, 210),
-    Color3.fromRGB(255, 200, 80),
-    Color3.fromRGB(240, 240, 255)
+    Color3.fromRGB(255, 105, 180), Color3.fromRGB(255, 150, 60), Color3.fromRGB(110, 255, 150),
+    Color3.fromRGB(80, 230, 220), Color3.fromRGB(90, 170, 255), Color3.fromRGB(255, 80, 100),
+    Color3.fromRGB(180, 120, 255), Color3.fromRGB(255, 220, 90), Color3.fromRGB(200, 200, 210),
+    Color3.fromRGB(255, 200, 80), Color3.fromRGB(240, 240, 255)
 }
 
 local side = new("Frame", {Name = "Sidebar", Size = UDim2.new(0, 120, 1, -60), Position = UDim2.new(0, 8, 0, 52), BackgroundColor3 = C.bg_dark, BackgroundTransparency = 0.45, BorderSizePixel = 0}, fr)
@@ -862,7 +854,7 @@ local function mkTab(n, idx)
         FH.pestana = n
         pnTitle.Text = string.upper(n)
         pnSub.Text = TAB_DESC[n] or ""
-        cntChip.Visible = (n ~= "Features")
+        cntChip.Visible = (n ~= "Features" and n ~= "Sasha Chat")
         setSt("sel")
         task.spawn(function() pcall(FH.panel) end)
         task.delay(.3, function() ck = false end)
@@ -983,7 +975,7 @@ local orbStroke = stroke(rim, WHITE, 2, 0.5)
 
 local orbGrad = grad(orb, C.accent, C.accent3, 45)
 loopTween(orbGrad, 3, {Rotation = 405}, Enum.EasingStyle.Linear, false)
-local orbTxt = new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "FH", TextColor3 = WHITE, Font = Enum.Font.GothamBlack, TextSize = 20, ZIndex = 2}, orb)
+new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "FH", TextColor3 = WHITE, Font = Enum.Font.GothamBlack, TextSize = 20, ZIndex = 2}, orb)
 
 local lockBadge = new("Frame", {Size = UDim2.new(0, 20, 0, 20), Position = UDim2.new(1, -6, 0, -4), BackgroundColor3 = C.bg_dark, BorderSizePixel = 0, Visible = false, ZIndex = 6}, orbHolder)
 round(lockBadge)
@@ -1035,12 +1027,18 @@ end)
 
 local wmGui = new("ScreenGui", {Name = "FH_Watermark", IgnoreGuiInset = true, DisplayOrder = 1000, ResetOnSpawn = false}, parent)
 FH.watermarkGui = wmGui
-local wmLabel = new("TextLabel", {
-    Size = UDim2.new(0, 460, 0, 18), Position = UDim2.new(1, -8, 1, -8), AnchorPoint = Vector2.new(1, 1),
-    BackgroundTransparency = 1, Text = "Fatasses Hub | YouTube: SashaABigLesebanese | Server: ...",
-    TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.4, Font = Enum.Font.GothamBold, TextSize = 12,
-    TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Bottom
+local wmPill = new("Frame", {
+    Size = UDim2.new(0, 400, 0, 20), Position = UDim2.new(1, -8, 1, -38), AnchorPoint = Vector2.new(1, 1),
+    BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45, BorderSizePixel = 0
 }, wmGui)
+corner(wmPill, 6)
+wmPill.Active = false
+local wmLabel = new("TextLabel", {
+    Size = UDim2.new(1, -10, 1, 0), Position = UDim2.new(0, 5, 0, 0), BackgroundTransparency = 1,
+    Text = "Fatasses Hub | YouTube: SashaABigLesebanese | Server: ...",
+    TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.5, Font = Enum.Font.GothamBold, TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Center
+}, wmPill)
 wmLabel.Active = false
 
 task.spawn(function()
@@ -1063,7 +1061,11 @@ end
 
 FH.cleanup = function()
     FH.aiScientist = false
+    FH.aiClassS = false
+    FH.aiClassA = false
     FH.sashaAutoActivate = false
+    FH.sashaClassSAuto = false
+    FH.sashaClassAAuto = false
     for k in pairs(FH.on) do FH.on[k] = false end
     for _, conn in ipairs(FH.connections) do
         pcall(function() conn:Disconnect() end)
