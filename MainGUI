@@ -521,22 +521,33 @@ fr:GetPropertyChangedSignal("Visible"):Connect(function()
 end)
 
 local TABS = {"ESP", "Halloween", "Scientist", "Sasha Autopilot", "Class A", "Class S", "Experiment", "Extra Stuff", "Utilities", "Features"}
+
+local TABS = {"ESP", "Halloween", "Scientist", "Sasha Autopilot", "Class A", "Class S", "Experiment", "Extra Stuff", "Utilities", "Sasha Chat", "Features"}
 local TAB_DESC = {
     ["ESP"] = "See tasks, players and lighting through walls",
     ["Halloween"] = "Seasonal candy tools",
     ["Scientist"] = "Task helpers and round tools",
-    ["Sasha Autopilot"] = "Sasha plays Scientist rounds for you automatically",
+    ["Sasha Autopilot"] = "Sasha plays Scientist or Class S rounds for you",
     ["Class A"] = "Healing abilities and team support",
     ["Class S"] = "Aiming and shooting assistance",
     ["Experiment"] = "Killer-side combat tools",
     ["Extra Stuff"] = "Movement, music and privacy",
     ["Utilities"] = "Performance, themes, backups and more",
+    ["Sasha Chat"] = "Talk with Sasha, offline and pre-written",
     ["Features"] = "A guide to every feature and how to use it"
 }
 local TAB_COLORS = {
-    Color3.fromRGB(255, 105, 180), Color3.fromRGB(255, 150, 60), Color3.fromRGB(110, 255, 150),
-    Color3.fromRGB(80, 230, 220), Color3.fromRGB(90, 170, 255), Color3.fromRGB(255, 80, 100),
-    Color3.fromRGB(180, 120, 255), Color3.fromRGB(255, 220, 90), Color3.fromRGB(200, 200, 210), Color3.fromRGB(240, 240, 255)
+    Color3.fromRGB(255, 105, 180),
+    Color3.fromRGB(255, 150, 60),
+    Color3.fromRGB(110, 255, 150),
+    Color3.fromRGB(80, 230, 220),
+    Color3.fromRGB(90, 170, 255),
+    Color3.fromRGB(255, 80, 100),
+    Color3.fromRGB(180, 120, 255),
+    Color3.fromRGB(255, 220, 90),
+    Color3.fromRGB(200, 200, 210),
+    Color3.fromRGB(255, 200, 80),
+    Color3.fromRGB(240, 240, 255)
 }
 
 local side = new("Frame", {Name = "Sidebar", Size = UDim2.new(0, 120, 1, -60), Position = UDim2.new(0, 8, 0, 52), BackgroundColor3 = C.bg_dark, BackgroundTransparency = 0.45, BorderSizePixel = 0}, fr)
