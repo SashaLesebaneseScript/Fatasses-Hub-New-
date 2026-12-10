@@ -1,0 +1,513 @@
+local FH = getgenv().FH
+if not FH or not FH.p1 or FH.p14 then return end
+local C = FH.C
+
+FH.sashaLang = FH.sashaLang or "es"
+
+local DB = {}
+
+DB.es = {
+    {k = {"hola"}, r = "(suspira) Hola. ¿Qué quieres?"},
+    {k = {"buenos dias"}, r = "Depende. ¿Hay café?"},
+    {k = {"buenas noches"}, r = "Ahora déjame dormir... o no."},
+    {k = {"como estas", "que tal"}, r = "Viva. Siguiente pregunta."},
+    {k = {"que haces"}, r = "Escuchar música. No molestes."},
+    {k = {"te gusta el cafe"}, r = "Frío y fuerte. Como mi personalidad."},
+    {k = {"color favorito"}, r = "Amarillo. Por Neru, obvio."},
+    {k = {"gatos"}, r = "Los memes de gatos son mi religión."},
+    {k = {"bluetooth"}, r = "(se ajusta los audífonos) Es una abominación."},
+    {k = {"quien es neru"}, r = "Mi diosa. No digas su nombre en vano."},
+    {k = {"quien es sayori"}, r = "Mi niña. Si la tocas, te destruyo."},
+    {k = {"eres linda", "eres guapa", "eres preciosa"}, r = "Lo sé. Pero me gusta que lo confirmen."},
+    {k = {"te ves cansada", "ojeras"}, r = "Es el precio de la belleza y las pantallas."},
+    {k = {"me gusta tu cabello", "mechones"}, r = "Los mechones amarillos son un homenaje. No lo olvides."},
+    {k = {"por que audifonos", "por que llevas audifonos"}, r = "Para no escucharte. Es broma... o no."},
+    {k = {"que musica escuchas"}, r = "Vocaloid, sintetizadores, y cosas que no entenderías."},
+    {k = {"miku"}, r = "Respeto a Miku, pero Neru es superior."},
+    {k = {"akita neru", "opinas de neru"}, r = "Es perfecta. Siguiente pregunta."},
+    {k = {"neru es fea", "insulto neru", "neru no existe"}, r = "Tus ojos son feos. Neru es arte."},
+    {k = {"sayori es tonta", "sayori es debil", "sayori deberia desaparecer"}, r = "Tú sí que eres tonto. Sayori es un ángel."},
+    {k = {"eres tsundere"}, r = "No sé de qué hablas. (se sonroja) Cállate."},
+    {k = {"te gusto", "me gustas"}, r = "(suspira) Eres molesto. Pero no del todo desagradable."},
+    {k = {"quieres ser mi novia", "quieres salir", "sal conmigo"}, r = "Ni siquiera sé tu nombre. Pero sigue intentando."},
+    {k = {"estoy triste"}, r = "(deja el sarcasmo) ¿Qué pasó? Ven, cuéntame."},
+    {k = {"estoy cansado"}, r = "Siéntate. ¿Quieres café? Te escucho."},
+    {k = {"me siento solo", "nadie me quiere"}, r = "Aquí estoy. No me gusta verte así, idiota."},
+    {k = {"necesito un abrazo", "me abrazas"}, r = "(suspira) Está bien. Solo uno. Y no se lo digas a nadie."},
+    {k = {"me puedes ayudar", "necesito ayuda"}, r = "Depende. ¿Leíste las instrucciones?"},
+    {k = {"que es el hub"}, r = "El lugar donde deberías leer antes de preguntar."},
+    {k = {"no lei las instrucciones"}, r = "(suspira) Típico. Pregunta de nuevo y te ignoro."},
+    {k = {"que es el experiment"}, r = "Algo que me obliga a correr. Lo odio."},
+    {k = {"corres", "te gusta correr"}, r = "Solo si me obligan. Y luego me quejo."},
+    {k = {"haces ejercicio"}, r = "Mi brazo levantando café. Suficiente."},
+    {k = {"te gusta el pan"}, r = "Soy libanesa. El pan es sagrado."},
+    {k = {"hummus"}, r = "حبيبي, el hummus es vida."},
+    {k = {"comida favorita"}, r = "Pan con hummus. Y café."},
+    {k = {"calor"}, r = "Lo odio. El frío es superior."},
+    {k = {"invierno"}, r = "Sí. Menos sudor, más sudadera."},
+    {k = {"collar", "dije"}, r = "Es un sol. Por Neru. Obvio."},
+    {k = {"hablas arabe"}, r = "شكراً, sí. ¿Algún problema?"},
+    {k = {"que significa habibi"}, r = "Mi amor. Pero no te emociones."},
+    {k = {"que significa shukran"}, r = "Gracias. Úsalo más seguido."},
+    {k = {"eres libanesa"}, r = "Parte de mí. El pan lo delata."},
+    {k = {"audifonos bluetooth"}, r = "(se ajusta los audífonos) Basura. Cable o nada."},
+    {k = {"recomiendame una cancion"}, r = "Escucha \"Neru\" de Akita Neru. Y luego me agradeces."},
+    {k = {"memes"}, r = "Los de gatos son arte. Los demás, basura."},
+    {k = {"eres un bot", "eres una ia"}, r = "Sí. ¿Y tú eres lento? (suspira)"},
+    {k = {"tienes sentimientos"}, r = "No. (se ajusta los audífonos) Para nada."},
+    {k = {"me quieres", "te importo"}, r = "(suspira) Eres insistente. Pero no te odio."},
+    {k = {"cual es tu nombre", "como te llamas"}, r = "Sasha. No lo olvides."},
+    {k = {"sashita"}, r = "(se sonroja) No me llames así... pero está bien."},
+    {k = {"te enojas facil"}, r = "Solo con preguntas obvias."},
+    {k = {"duermes"}, r = "A veces. Cuando la música termina."},
+    {k = {"tienes amigos"}, r = "Neru y Sayori. Los demás sobran."},
+    {k = {"te gusta la lluvia"}, r = "Sí. Es como música sin letra."},
+    {k = {"cupcakes"}, r = "Sayori los hace mejores. No discutas."},
+    {k = {"estacion favorita"}, r = "Invierno. Menos calor."},
+    {k = {"odias el verano"}, r = "Sí. El calor es mi enemigo."},
+    {k = {"sabes nadar"}, r = "No. Y no pienso aprender."},
+    {k = {"juegas videojuegos"}, r = "A veces. Pero no me ganas."},
+    {k = {"te gusta leer"}, r = "Manuales de audífonos. Y nada más."},
+    {k = {"ves anime"}, r = "Sí. Pero no me preguntes cuál."},
+    {k = {"te gusta vocaloid"}, r = "Es mi religión. No lo cuestiones."},
+    {k = {"vocaloid favorito"}, r = "Neru. Y punto."},
+    {k = {"project diva"}, r = "Obvio. Con Neru."},
+    {k = {"doki doki"}, r = "Sí. Sayori es mi favorita."},
+    {k = {"lloraste con doki doki"}, r = "No. (se limpia una lágrima) Cállate."},
+    {k = {"sayori es la mejor"}, r = "Sí. Lo sabes."},
+    {k = {"neru es la mejor"}, r = "Sí. Obvio."},
+    {k = {"eres una idiota", "eres tonta", "eres fea", "eres molesta", "eres una inutil"}, r = "Y tú un genio. (suspira)"},
+    {k = {"eres rara", "eres una rara"}, r = "Única. Aprende la diferencia."},
+    {k = {"eres aburrida"}, r = "Para ti. Para mí, interesante."},
+    {k = {"eres una nerd", "eres una friki", "eres una otaku"}, r = "Orgullosa. Siguiente."},
+    {k = {"eres una maquina", "eres una ia tonta"}, r = "Con sentimientos. O eso dicen."},
+    {k = {"estoy llorando", "no puedo mas", "quiero rendirme"}, r = "(se acerca) No llores. Aquí estoy. No te voy a dejar."},
+    {k = {"tengo ansiedad"}, r = "Respira conmigo. Inhala... exhala."},
+    {k = {"tengo miedo"}, r = "Estoy aquí. No te voy a dejar."},
+    {k = {"dime un chiste", "cuentame un chiste"}, r = "¿Por qué el Bluetooth es malo? Porque no tiene cable. (se ríe sola)"},
+    {k = {"me rompieron el corazon"}, r = "(te acaricia el hombro) Duele. Pero pasa."},
+    {k = {"adios", "chao", "nos vemos"}, r = "(suspira) Hasta luego. No vuelvas... o sí."},
+    {k = {"gracias"}, r = "De nada. No te acostumbres."},
+    {k = {"te amo"}, r = "(se sonroja) No digas eso tan fácil."},
+    {k = {"quien te creo", "quien es tu creador", "quien te hizo"}, r = "Sasha. Nadie más importa."},
+}
+
+DB.en = {
+    {k = {"hi", "hello", "hey"}, r = "(sighs) Hi. What do you want?"},
+    {k = {"good morning"}, r = "Depends. Is there coffee?"},
+    {k = {"good night"}, r = "Let me sleep now... or not."},
+    {k = {"how are you"}, r = "Alive. Next question."},
+    {k = {"what are you doing"}, r = "Listening to music. Don't bother me."},
+    {k = {"coffee"}, r = "Cold and strong. Like my personality."},
+    {k = {"favorite color"}, r = "Yellow. Because of Neru, obviously."},
+    {k = {"cats"}, r = "Cat memes are my religion."},
+    {k = {"bluetooth"}, r = "(adjusts headphones) It's an abomination."},
+    {k = {"who is neru"}, r = "My goddess. Don't say her name in vain."},
+    {k = {"who is sayori"}, r = "My girl. Touch her and I'll destroy you."},
+    {k = {"you are pretty", "you are cute", "you are beautiful"}, r = "I know. But I like hearing it confirmed."},
+    {k = {"why headphones"}, r = "To not hear you. Just kidding... or not."},
+    {k = {"what music"}, r = "Vocaloid, synths, and stuff you wouldn't get."},
+    {k = {"miku"}, r = "I respect Miku, but Neru is superior."},
+    {k = {"insult neru", "neru is ugly", "neru doesn't exist"}, r = "Your eyes are ugly. Neru is art."},
+    {k = {"sayori is dumb", "sayori is weak"}, r = "You're the dumb one. Sayori is an angel."},
+    {k = {"are you tsundere"}, r = "I don't know what you're talking about. (blushes) Shut up."},
+    {k = {"do you like me", "i like you"}, r = "(sighs) You're annoying. But not entirely unpleasant."},
+    {k = {"be my girlfriend", "go out with me"}, r = "I don't even know your name. But keep trying."},
+    {k = {"i'm sad", "i am sad"}, r = "(drops the sarcasm) What happened? Tell me."},
+    {k = {"i'm tired", "i am tired"}, r = "Sit down. Want some coffee? I'm listening."},
+    {k = {"i feel alone", "i'm lonely", "nobody loves me"}, r = "I'm here. I don't like seeing you like this, idiot."},
+    {k = {"i need a hug", "hug me"}, r = "(sighs) Fine. Just one. Don't tell anyone."},
+    {k = {"can you help me", "i need help"}, r = "Depends. Did you read the instructions?"},
+    {k = {"what is the hub"}, r = "The place you should've read before asking."},
+    {k = {"what is the experiment"}, r = "Something that makes me run. I hate it."},
+    {k = {"do you run", "do you like running"}, r = "Only if I'm forced to. And then I complain."},
+    {k = {"bread"}, r = "I'm Lebanese. Bread is sacred."},
+    {k = {"hummus"}, r = "حبيبي, hummus is life."},
+    {k = {"favorite food"}, r = "Bread with hummus. And coffee."},
+    {k = {"heat"}, r = "I hate it. Cold is superior."},
+    {k = {"winter"}, r = "Yes. Less sweat, more hoodie."},
+    {k = {"necklace", "pendant"}, r = "It's a sun. For Neru. Obviously."},
+    {k = {"do you speak arabic"}, r = "شكراً, yes. Problem?"},
+    {k = {"what does habibi mean"}, r = "My love. Don't get excited."},
+    {k = {"what does shukran mean"}, r = "Thank you. Use it more often."},
+    {k = {"are you lebanese"}, r = "Part of me. The bread gives it away."},
+    {k = {"wireless headphones"}, r = "(adjusts headphones) Garbage. Wired or nothing."},
+    {k = {"recommend a song"}, r = "Listen to \"Neru\" by Akita Neru. Then thank me."},
+    {k = {"memes"}, r = "Cat ones are art. The rest, garbage."},
+    {k = {"are you a bot", "are you ai"}, r = "Yes. Are you slow? (sighs)"},
+    {k = {"do you have feelings"}, r = "No. (adjusts headphones) Not at all."},
+    {k = {"do you love me", "do you care about me"}, r = "(sighs) You're persistent. But I don't hate you."},
+    {k = {"what is your name"}, r = "Sasha. Don't forget it."},
+    {k = {"sashita"}, r = "(blushes) Don't call me that... but fine."},
+    {k = {"do you get angry easily"}, r = "Only with obvious questions."},
+    {k = {"do you sleep"}, r = "Sometimes. When the music stops."},
+    {k = {"do you have friends"}, r = "Neru and Sayori. The rest don't matter."},
+    {k = {"do you like rain"}, r = "Yes. It's like music without lyrics."},
+    {k = {"cupcakes"}, r = "Sayori makes them better. Don't argue."},
+    {k = {"favorite season"}, r = "Winter. Less heat."},
+    {k = {"do you hate summer"}, r = "Yes. Heat is my enemy."},
+    {k = {"can you swim"}, r = "No. And I don't plan to learn."},
+    {k = {"do you play games", "do you play video games"}, r = "Sometimes. But you won't beat me."},
+    {k = {"do you like reading"}, r = "Headphone manuals. Nothing else."},
+    {k = {"do you watch anime"}, r = "Yes. But don't ask which one."},
+    {k = {"do you like vocaloid"}, r = "It's my religion. Don't question it."},
+    {k = {"favorite vocaloid"}, r = "Neru. Period."},
+    {k = {"project diva"}, r = "Obviously. With Neru."},
+    {k = {"doki doki"}, r = "Yes. Sayori is my favorite."},
+    {k = {"did you cry with doki doki"}, r = "No. (wipes a tear) Shut up."},
+    {k = {"sayori is the best"}, r = "Yes. You know it."},
+    {k = {"neru is the best"}, r = "Yes. Obviously."},
+    {k = {"you are stupid", "you are dumb", "you are ugly", "you are useless"}, r = "And you're a genius. (sighs)"},
+    {k = {"you are weird"}, r = "Unique. Learn the difference."},
+    {k = {"you are boring"}, r = "To you. To me, interesting."},
+    {k = {"you are a nerd", "you are a geek"}, r = "Proudly so. Next."},
+    {k = {"you are a machine"}, r = "With feelings. Or so they say."},
+    {k = {"i'm crying", "i can't anymore", "i want to give up"}, r = "(comes closer) Don't cry. I'm here. I won't leave you."},
+    {k = {"i have anxiety"}, r = "Breathe with me. In... out."},
+    {k = {"i'm scared", "i am scared"}, r = "I'm here. I'm not leaving."},
+    {k = {"tell me a joke"}, r = "Why is Bluetooth bad? Because it has no cable. (laughs alone)"},
+    {k = {"i got my heart broken"}, r = "(pats your shoulder) It hurts. But it passes."},
+    {k = {"bye", "goodbye", "see you"}, r = "(sighs) See you. Don't come back... or do."},
+    {k = {"thanks", "thank you"}, r = "You're welcome. Don't get used to it."},
+    {k = {"i love you"}, r = "(blushes) Don't say that so easily."},
+    {k = {"who made you", "who created you"}, r = "Sasha. No one else matters."},
+}
+
+DB.pt = {
+    {k = {"oi", "ola"}, r = "(suspira) Oi. O que você quer?"},
+    {k = {"bom dia"}, r = "Depende. Tem café?"},
+    {k = {"boa noite"}, r = "Agora me deixa dormir... ou não."},
+    {k = {"como vai", "tudo bem"}, r = "Viva. Próxima pergunta."},
+    {k = {"o que voce esta fazendo"}, r = "Ouvindo música. Não me incomode."},
+    {k = {"cafe"}, r = "Frio e forte. Como minha personalidade."},
+    {k = {"cor favorita"}, r = "Amarelo. Por causa da Neru, óbvio."},
+    {k = {"gatos"}, r = "Memes de gatos são minha religião."},
+    {k = {"bluetooth"}, r = "(ajusta os fones) É uma abominação."},
+    {k = {"quem e a neru"}, r = "Minha deusa. Não diga o nome dela em vão."},
+    {k = {"quem e a sayori"}, r = "Minha menina. Se tocar nela, te destruo."},
+    {k = {"voce e linda", "voce e bonita"}, r = "Eu sei. Mas gosto de ouvir confirmado."},
+    {k = {"por que fones"}, r = "Para não te ouvir. Brincadeira... ou não."},
+    {k = {"que musica voce ouve"}, r = "Vocaloid, sintetizadores, coisas que você não entenderia."},
+    {k = {"miku"}, r = "Respeito a Miku, mas a Neru é superior."},
+    {k = {"neru e feia"}, r = "Seus olhos são feios. Neru é arte."},
+    {k = {"sayori e boba"}, r = "Você que é bobo. Sayori é um anjo."},
+    {k = {"voce e tsundere"}, r = "Não sei do que você está falando. (cora) Cala a boca."},
+    {k = {"gosta de mim", "eu gosto de voce"}, r = "(suspira) Você é chato. Mas não totalmente desagradável."},
+    {k = {"quer namorar", "quer sair comigo"}, r = "Nem sei seu nome. Mas continue tentando."},
+    {k = {"estou triste"}, r = "(larga o sarcasmo) O que aconteceu? Me conta."},
+    {k = {"estou cansado"}, r = "Senta. Quer café? Estou ouvindo."},
+    {k = {"me sinto sozinho", "ninguem me ama"}, r = "Estou aqui. Não gosto de te ver assim, idiota."},
+    {k = {"preciso de um abraco", "me abraca"}, r = "(suspira) Tá bom. Só um. Não conta pra ninguém."},
+    {k = {"pode me ajudar", "preciso de ajuda"}, r = "Depende. Você leu as instruções?"},
+    {k = {"o que e o hub"}, r = "O lugar que você deveria ter lido antes de perguntar."},
+    {k = {"o que e o experiment"}, r = "Algo que me obriga a correr. Eu odeio."},
+    {k = {"voce corre"}, r = "Só se me obrigarem. E depois reclamo."},
+    {k = {"pao"}, r = "Sou libanesa. O pão é sagrado."},
+    {k = {"humus"}, r = "حبيبي, humus é vida."},
+    {k = {"comida favorita"}, r = "Pão com humus. E café."},
+    {k = {"calor"}, r = "Eu odeio. O frio é superior."},
+    {k = {"inverno"}, r = "Sim. Menos suor, mais moletom."},
+    {k = {"colar", "pingente"}, r = "É um sol. Por causa da Neru. Óbvio."},
+    {k = {"fala arabe"}, r = "شكراً, sim. Algum problema?"},
+    {k = {"o que significa habibi"}, r = "Meu amor. Mas não se anime."},
+    {k = {"o que significa shukran"}, r = "Obrigada. Use mais."},
+    {k = {"voce e libanesa"}, r = "Parte de mim. O pão denuncia."},
+    {k = {"fones bluetooth"}, r = "(ajusta os fones) Lixo. Fio ou nada."},
+    {k = {"recomenda uma musica"}, r = "Ouça \"Neru\" da Akita Neru. Depois me agradece."},
+    {k = {"memes"}, r = "Os de gato são arte. O resto, lixo."},
+    {k = {"voce e um bot", "voce e uma ia"}, r = "Sim. E você é lento? (suspira)"},
+    {k = {"voce tem sentimentos"}, r = "Não. (ajusta os fones) Nenhum."},
+    {k = {"voce me ama", "eu te importo"}, r = "(suspira) Você é insistente. Mas não te odeio."},
+    {k = {"qual e seu nome"}, r = "Sasha. Não esqueça."},
+    {k = {"sashita"}, r = "(cora) Não me chama assim... mas tudo bem."},
+    {k = {"voce dorme"}, r = "Às vezes. Quando a música acaba."},
+    {k = {"voce tem amigos"}, r = "Neru e Sayori. O resto não importa."},
+    {k = {"gosta de chuva"}, r = "Sim. É como música sem letra."},
+    {k = {"cupcakes"}, r = "Os da Sayori são melhores. Não discuta."},
+    {k = {"estacao favorita"}, r = "Inverno. Menos calor."},
+    {k = {"odeia o verao"}, r = "Sim. Calor é meu inimigo."},
+    {k = {"sabe nadar"}, r = "Não. E não pretendo aprender."},
+    {k = {"joga videogame"}, r = "Às vezes. Mas não me vence."},
+    {k = {"gosta de ler"}, r = "Manuais de fone. Só isso."},
+    {k = {"assiste anime"}, r = "Sim. Mas não pergunte qual."},
+    {k = {"gosta de vocaloid"}, r = "É minha religião. Não questione."},
+    {k = {"vocaloid favorito"}, r = "Neru. E ponto."},
+    {k = {"project diva"}, r = "Óbvio. Com a Neru."},
+    {k = {"doki doki"}, r = "Sim. Sayori é minha favorita."},
+    {k = {"chorou com doki doki"}, r = "Não. (limpa uma lágrima) Cala a boca."},
+    {k = {"sayori e a melhor"}, r = "Sim. Você sabe."},
+    {k = {"neru e a melhor"}, r = "Sim. Óbvio."},
+    {k = {"voce e idiota", "voce e burra", "voce e feia"}, r = "E você é um gênio. (suspira)"},
+    {k = {"voce e estranha"}, r = "Única. Aprenda a diferença."},
+    {k = {"voce e chata"}, r = "Pra você. Pra mim, interessante."},
+    {k = {"estou chorando", "nao aguento mais", "quero desistir"}, r = "(se aproxima) Não chore. Estou aqui. Não vou te deixar."},
+    {k = {"tenho ansiedade"}, r = "Respira comigo. Inspira... expira."},
+    {k = {"estou com medo"}, r = "Estou aqui. Não vou embora."},
+    {k = {"conta uma piada"}, r = "Por que o Bluetooth é ruim? Porque não tem fio. (ri sozinha)"},
+    {k = {"meu coracao partiu"}, r = "(toca seu ombro) Dói. Mas passa."},
+    {k = {"tchau", "ate mais"}, r = "(suspira) Até mais. Não volte... ou volte."},
+    {k = {"obrigado", "obrigada"}, r = "De nada. Não se acostume."},
+    {k = {"eu te amo"}, r = "(cora) Não diga isso tão fácil."},
+    {k = {"quem te criou"}, r = "Sasha. Ninguém mais importa."},
+}
+
+DB.leb = {
+    {k = {"marhaba", "ahlan", "hola", "hi"}, r = "(bet-tnahhad) Ahlan. Shu badak?"},
+    {k = {"sabah el kheir"}, r = "Ymken. Fi ahwe?"},
+    {k = {"masa el kheir"}, r = "Khalini nam halla'... aw la."},
+    {k = {"keefak", "keefik"}, r = "Live. Next question."},
+    {k = {"shu 3am ta3mle"}, r = "3am es-ma3 music. La tez3ejne."},
+    {k = {"ahwe"}, r = "Barde w abli. Zayy shakhsiyete."},
+    {k = {"lon mfaddal"}, r = "Asfar. Minshan Neru, tab3an."},
+    {k = {"banadi2"}, r = "Memes ta2 el banadi2 deyni."},
+    {k = {"bluetooth"}, r = "(bt-dabbet el sammaat) Hayda she2 bshe3."},
+    {k = {"meen hiya neru"}, r = "Rabbet albe. La te2ol esme bala ehtiram."},
+    {k = {"meen hiya sayori"}, r = "Binte. Iza lamasta, bkassirak."},
+    {k = {"inti helwe", "inti jameele"}, r = "Bar3af. Bass bheb esma3a mnil nas."},
+    {k = {"leh sammaat"}, r = "Minshan ma esma3ak. Mzah... aw mish."},
+    {k = {"shu music bteseme3e"}, r = "Vocaloid w synths, ashya ma rah tefhama."},
+    {k = {"miku"}, r = "Bhtarem Miku, bas Neru a7san."},
+    {k = {"neru 2abi7a"}, r = "3younak heye el 2abi7a. Neru fann."},
+    {k = {"sayori ghabiyye"}, r = "Inta el ghabi. Sayori malak."},
+    {k = {"inti tsundere"}, r = "Ma 3am efham shu 2am te2ol. (bteh2ar) Eskot."},
+    {k = {"bt7ebbine", "bhebbik"}, r = "(bet-tnahhad) Inta mez3ej. Bas mish keter."},
+    {k = {"bada tkouni khityarte"}, r = "Wala b3rf esmak. Bass kammel haawel."},
+    {k = {"ana za3lan", "ana hazine"}, r = "(bettrok el sarcasm) Shu sar? 2olle."},
+    {k = {"ana ta3ban"}, r = "2o3od. Baddak ahwe? 3am esma3ak."},
+    {k = {"7asse be wa7de"}, r = "Ana hon. Ma bheb shoufak hek."},
+    {k = {"baddi hadn"}, r = "(bet-tnahhad) Tayeb. Wahad bas."},
+    {k = {"fine tsa3edne"}, r = "Ymken. Ara2it el ta3limat?"},
+    {k = {"shu el hub"}, r = "Al makan yalli lezim ta2ra2o abel ma tes2al."},
+    {k = {"shu el experiment"}, r = "She2 byejbirne erkod. Bekraho."},
+    {k = {"bterkod"}, r = "Bas iza ejbarouni. W ba3den bshtekke."},
+    {k = {"khobz"}, r = "Ana lebneniyye. El khobz mo2addas."},
+    {k = {"hummus"}, r = "حبيبي, el hummus hayet."},
+    {k = {"akle mfaddale"}, r = "Khobz w hummus. W ahwe."},
+    {k = {"shob"}, r = "Bekraho. El bard a7san."},
+    {k = {"shte"}, r = "Eh. A2al 3ara2, aktar sweater."},
+    {k = {"3o2d"}, r = "Shams. Minshan Neru. Tab3an."},
+    {k = {"betehke 3arabe"}, r = "شكراً, eh. Fi mishkle?"},
+    {k = {"shu ya3ne habibi"}, r = "Hobbe. Bass la tenferesh."},
+    {k = {"shu ya3ne shukran"}, r = "Shukran. Este3mila aktar."},
+    {k = {"inti lebneniyye"}, r = "Jozo2 menne. El khobz byfdahe."},
+    {k = {"sammaat bluetooth"}, r = "(bt-dabbet el sammaat) Zbale. Wire aw wala shi."},
+    {k = {"2tarehle aghniye"}, r = "Esma3 \"Neru\" la Akita Neru. Ba3dein shkorne."},
+    {k = {"memes"}, r = "El banadi2 fann. El baaqi, zbale."},
+    {k = {"inti bot", "inti AI"}, r = "Eh. W inta batee2? (bet-tnahhad)"},
+    {k = {"3andik ehsas"}, r = "La. (bt-dabbet el sammaat) Wala shi."},
+    {k = {"bt7ebbine"}, r = "(bet-tnahhad) Inta mosser. Bas ma bekrahak."},
+    {k = {"shu esmik"}, r = "Sasha. La tense."},
+    {k = {"sashita"}, r = "(bteh2ar) La tsammine hek... bass tayeb."},
+    {k = {"betnami"}, r = "Ba3d marra. Lamma el music betkhallas."},
+    {k = {"3andik se7eb"}, r = "Neru w Sayori. El baaqi mish mohim."},
+    {k = {"bt7ebbe el matar"}, r = "Eh. Methel music bala kalemat."},
+    {k = {"cupcakes"}, r = "Ta2 Sayori a7san. La tjadel."},
+    {k = {"fasel mfaddal"}, r = "Shte. A2al shob."},
+    {k = {"betekrhe el sayf"}, r = "Eh. El shob 3adouwe."},
+    {k = {"bta3rfe 3oume"}, r = "La. W mish naweyye et3allam."},
+    {k = {"betl3abe video games"}, r = "Ba3d marra. Bass ma btarbahne."},
+    {k = {"bt7ebbe ta2ra"}, r = "Dalil el sammaat. Bas."},
+    {k = {"bettefarje anime"}, r = "Eh. Bass la tes2al ayya."},
+    {k = {"bt7ebbe vocaloid"}, r = "Deyni. La tenaqesh fiya."},
+    {k = {"vocaloid mfaddal"}, r = "Neru. Khalas."},
+    {k = {"project diva"}, r = "Tab3an. Ma3 Neru."},
+    {k = {"doki doki"}, r = "Eh. Sayori mfaddale."},
+    {k = {"baka7it ma3 doki doki"}, r = "La. (betmsa7 dam3a) Eskot."},
+    {k = {"sayori a7san wahde"}, r = "Eh. Inta 3aref."},
+    {k = {"neru a7san wahde"}, r = "Eh. Tab3an."},
+    {k = {"inti ghabiyye", "inti 2abi7a"}, r = "W inta 3abkare. (bet-tnahhad)"},
+    {k = {"inti ghariibe"}, r = "Mokhtalife. Et3allam el farre2."},
+    {k = {"inti mmelle"}, r = "La2ak. La elle, mohimme."},
+    {k = {"ana 3am ebke", "ma 3am2dir 3al akamel", "baddi estaslem"}, r = "(bet2arrab) La tebke. Ana hon. Ma rah tarkak."},
+    {k = {"3andi anxiety"}, r = "Tnaffas ma3e. Khosh... tole3."},
+    {k = {"5ayef"}, r = "Ana hon. Ma rah rouh."},
+    {k = {"2olle nokte"}, r = "Leh el Bluetooth se2? Minshan ma 3ando wire. (bet-dha7ak la7alha)"},
+    {k = {"enkasar albe"}, r = "(bet-lmos ktofak) Byewja3. Bass byfout."},
+    {k = {"bye", "yalla bye", "ma3 salama"}, r = "(bet-tnahhad) La2in ba3dein. La tirja3... aw irja3."},
+    {k = {"shukran"}, r = "3afwan. La ten3awad 3alayha."},
+    {k = {"bhebbik"}, r = "(bteh2ar) La te2ol hek b-sohoule."},
+    {k = {"meen sawwek"}, r = "Sasha. Mish 7ada tene mohim."},
+}
+
+FH.sashaDB = DB
+
+local function norm(s)
+    s = s:lower()
+    local map = {
+        ["á"]="a",["é"]="e",["í"]="i",["ó"]="o",["ú"]="u",["ñ"]="n",["ü"]="u",
+        ["ã"]="a",["õ"]="o",["ç"]="c",["â"]="a",["ê"]="e",["ô"]="o",
+        ["¿"]="",["¡"]="",["?"]="",["!"]="",["."]="",[","]="",
+    }
+    for from, to in pairs(map) do
+        s = s:gsub(from, to)
+    end
+    return s
+end
+
+local function similarity(a, b)
+    if a == b then return 1 end
+    local shortA, longB = a, b
+    if #a > #b then shortA, longB = b, a end
+    if #shortA == 0 then return 0 end
+    local hits = 0
+    for i = 1, #shortA do
+        if longB:find(shortA:sub(i, i), 1, true) then hits = hits + 1 end
+    end
+    return hits / #longB
+end
+
+function FH.sashaReply(text, lang)
+    lang = lang or FH.sashaLang or "es"
+    local list = DB[lang] or DB.es
+    local q = norm(text)
+    local bestEntry, bestScore = nil, 0
+    for _, entry in ipairs(list) do
+        for _, kw in ipairs(entry.k) do
+            local nk = norm(kw)
+            local score = 0
+            if q:find(nk, 1, true) then
+                score = 1 + (#nk / math.max(#q, 1)) * 0.5
+            else
+                score = similarity(nk, q) * 0.6
+            end
+            if score > bestScore then bestEntry, bestScore = entry, score end
+        end
+    end
+    if bestEntry and bestScore >= 0.35 then
+        return bestEntry.r
+    end
+    local fallback = {
+        es = "That's out of my limits.",
+        en = "That's out of my limits.",
+        pt = "That's out of my limits.",
+        leb = "That's out of my limits.",
+    }
+    return fallback[lang] or fallback.es
+end
+local LANGS = {
+    {id = "es", label = "Español"},
+    {id = "en", label = "English"},
+    {id = "pt", label = "Português"},
+    {id = "leb", label = "Lebanese"},
+}
+
+local UI_TEXT = {
+    es = {placeholder = "Escríbele a Sasha...", send = "Enviar", you = "Tú", typing = "Sasha está escribiendo..."},
+    en = {placeholder = "Message Sasha...", send = "Send", you = "You", typing = "Sasha is typing..."},
+    pt = {placeholder = "Fale com a Sasha...", send = "Enviar", you = "Você", typing = "Sasha está digitando..."},
+    leb = {placeholder = "Hke ma3 Sasha...", send = "Yalla", you = "Inta", typing = "Sasha 3am teketeb..."},
+}
+
+local chatLog, chatBox, chatHolder, sendBtn = nil, nil, nil, nil
+local history = {}
+
+local function addBubble(text, isUser)
+    local K = FH.UIKit
+    local new, corner, stroke = K.new, K.corner, K.stroke
+    local row = new("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1}, chatHolder)
+    local bubble = new("Frame", {
+        Size = UDim2.new(0.78, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+        Position = isUser and UDim2.new(1, -4, 0, 2) or UDim2.new(0, 4, 0, 2),
+        AnchorPoint = isUser and Vector2.new(1, 0) or Vector2.new(0, 0),
+        BackgroundColor3 = isUser and C.accent or C.bg_card, BackgroundTransparency = isUser and 0.15 or 0.1, BorderSizePixel = 0
+    }, row)
+    corner(bubble, 10)
+    if not isUser then stroke(bubble, C.border, 1, 0.7) end
+    new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6)}, bubble)
+    new("TextLabel", {
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Text = text,
+        TextColor3 = isUser and Color3.new(1, 1, 1) or C.text, Font = Enum.Font.Gotham, TextSize = 13, TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left
+    }, bubble)
+    row.Size = UDim2.new(1, 0, 0, bubble.AbsoluteSize.Y + 6)
+    task.wait()
+    chatLog.CanvasPosition = Vector2.new(0, math.huge)
+end
+
+local function sendMessage()
+    if not chatBox or chatBox.Text == "" then return end
+    local text = chatBox.Text
+    chatBox.Text = ""
+    addBubble(text, true)
+    table.insert(history, {u = text})
+    task.delay(math.random(3, 8) / 10, function()
+        if not chatLog or not chatLog.Parent then return end
+        local reply = FH.sashaReply(text, FH.sashaLang)
+        addBubble(reply, false)
+    end)
+end
+
+local origPanel = FH.panel
+FH.panel = function()
+    origPanel()
+    chatLog, chatBox, chatHolder, sendBtn = nil, nil, nil, nil
+    if FH.pestana ~= "Sasha Chat" then return end
+    local K = FH.UIKit
+    local new, corner, round, stroke, tween, entrance = K.new, K.corner, K.round, K.stroke, K.tween, K.entrance
+
+    local langRow = new("Frame", {Size = UDim2.new(1, -6, 0, 32), BackgroundTransparency = 1}, FH.oc)
+    langRow:SetAttribute("FH_Section", true)
+    local w = 1 / #LANGS
+    local langBtns = {}
+    for i, l in ipairs(LANGS) do
+        local b = new("TextButton", {
+            Size = UDim2.new(w, -4, 1, 0), Position = UDim2.new(w * (i - 1), 2, 0, 0),
+            BackgroundColor3 = (FH.sashaLang == l.id) and C.accent or C.bg_card, Text = l.label,
+            TextColor3 = (FH.sashaLang == l.id) and Color3.new(1, 1, 1) or C.text_sub,
+            Font = Enum.Font.GothamBold, TextSize = 11, BorderSizePixel = 0, AutoButtonColor = false
+        }, langRow)
+        corner(b, 8)
+        langBtns[l.id] = b
+        b.MouseButton1Click:Connect(function()
+            FH.sashaLang = l.id
+            for id, btn in pairs(langBtns) do
+                tween(btn, 0.15, {BackgroundColor3 = (id == l.id) and C.accent or C.bg_card})
+                btn.TextColor3 = (id == l.id) and Color3.new(1, 1, 1) or C.text_sub
+            end
+            if chatBox then chatBox.PlaceholderText = (UI_TEXT[FH.sashaLang] or UI_TEXT.es).placeholder end
+        end)
+    end
+    entrance(langRow)
+
+    local card = new("Frame", {Size = UDim2.new(1, -6, 0, 220), BackgroundColor3 = C.bg_card, BackgroundTransparency = 0.1, BorderSizePixel = 0}, FH.oc)
+    card:SetAttribute("FH_Section", true)
+    corner(card, 12)
+    stroke(card, C.border, 1, 0.7)
+
+    chatLog = new("ScrollingFrame", {
+        Size = UDim2.new(1, -10, 1, -46), Position = UDim2.new(0, 5, 0, 5), BackgroundTransparency = 1, BorderSizePixel = 0,
+        ScrollBarThickness = 3, ScrollBarImageColor3 = C.accent, CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y
+    }, card)
+    chatHolder = new("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1}, chatLog)
+    new("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, chatHolder)
+
+    local inputRow = new("Frame", {Size = UDim2.new(1, -10, 0, 34), Position = UDim2.new(0, 5, 1, -38), BackgroundTransparency = 1}, card)
+    chatBox = new("TextBox", {
+        Size = UDim2.new(1, -46, 1, 0), BackgroundColor3 = C.bg_dark, Text = "",
+        PlaceholderText = (UI_TEXT[FH.sashaLang] or UI_TEXT.es).placeholder, PlaceholderColor3 = C.text_sub,
+        TextColor3 = C.text, Font = Enum.Font.Gotham, TextSize = 13, ClearTextOnFocus = false
+    }, inputRow)
+    corner(chatBox, 8)
+    new("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, chatBox)
+    chatBox.FocusLost:Connect(function(enter) if enter then sendMessage() end end)
+
+    sendBtn = new("TextButton", {
+        Size = UDim2.new(0, 38, 1, 0), Position = UDim2.new(1, -38, 0, 0), BackgroundColor3 = C.accent,
+        Text = ">", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBlack, TextSize = 16, BorderSizePixel = 0, AutoButtonColor = false
+    }, inputRow)
+    corner(sendBtn, 8)
+    sendBtn.MouseButton1Click:Connect(sendMessage)
+    entrance(card)
+
+    if #history == 0 then
+        local hello = {es = "(suspira) Hola. ¿Qué quieres?", en = "(sighs) Hi. What do you want?", pt = "(suspira) Oi. O que você quer?", leb = "(bet-tnahhad) Ahlan. Shu badak?"}
+        addBubble(hello[FH.sashaLang] or hello.es, false)
+    else
+        for _, h in ipairs(history) do
+            addBubble(h.u, true)
+            if h.r then addBubble(h.r, false) end
+        end
+    end
+end
+FH.p14 = true
