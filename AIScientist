@@ -21,7 +21,7 @@ FH.sashaCore = Core
 Core.rng, Core.dead, Core.track, Core.dbg = rng, dead, track, dbg
 
 local PROFILES = {
-    scientist = {wall = 34, los = 68, panic = 105, close = 20},
+    scientist = {wall = 46, los = 95, panic = 140, close = 26},
     classS = {wall = 45, los = 85, panic = 115, close = 24}
 }
 function Core.setProfile(name)
@@ -482,18 +482,38 @@ end
 
 function Core.troll(dir, beingChased)
     if not beingChased then return false end
-    local best = nearbyDoor(dir, 10)
+    local root = myRoot()
+    if not root then return false end
+    local best = nearbyDoor(dir, 12)
     if not best then return false end
+    if chasingDoors[best] then return false end
     local st = doorState(best)
     if st ~= "open" then return false end
-    if chasingDoors[best] and tick() - chasingDoors[best] < 2.5 then return false end
-    chasingDoors[best] = tick()
-    task.delay(0.35, function()
-        if dead() then return end
-        if doorState(best) == "open" then
-            pressPrompt(best)
-            dbg("door closed behind us to troll")
+    local doorPos = posOf(best)
+    if not doorPos then return false end
+    local travelDir = dir
+    chasingDoors[best] = true
+    task.spawn(function()
+        local t0 = tick()
+        local startOffset = nil
+        while tick() - t0 < 5 do
+            if dead() then break end
+            local r = myRoot()
+            if not r then break end
+            local rel = Vector3.new(r.Position.X - doorPos.X, 0, r.Position.Z - doorPos.Z)
+            local signed = rel:Dot(travelDir)
+            if startOffset == nil then startOffset = signed end
+            if signed - startOffset > 4 then
+                task.wait(0.15)
+                if doorState(best) == "open" then
+                    pressPrompt(best)
+                    dbg("door closed after actually crossing")
+                end
+                break
+            end
+            task.wait(0.06)
         end
+        chasingDoors[best] = nil
     end)
     return true
 end
@@ -766,52 +786,74 @@ function Core.navigate(goal, opts)
     end
 end
 
-local function findExit(pos)
-    local best, bestD = nil, 0
-    for _, s in pairs(Core.stations) do
-        local d = flatDist(s.pos, pos)
-        if d > 25 and d > bestD and Core.computeWaypoints(pos, s.pos) then best, bestD = s.pos, d end
+local fleeAnchor = {target = nil, dir = nil, at = 0}
+function Core.updateFleeAnchor(pos, expPos, force)
+    if not force and fleeAnchor.target and tick() - fleeAnchor.at < 2 and flatDist(pos, fleeAnchor.target) > 8 then
+        return fleeAnchor.dir
     end
-    if best then return best end
-    for a = 0, 337.5, 45 do
+    local candidates = {}
+    for _, s in pairs(Core.stations) do
+        table.insert(candidates, s.pos)
+    end
+    for a = 0, 315, 45 do
         local rad = math.rad(a)
         local dir = Vector3.new(math.cos(rad), 0, math.sin(rad))
-        local len = clearance(pos, dir, 60, 1.2)
-        if len > bestD then best, bestD = pos + dir * len, len end
+        local len = clearance(pos, dir, 130, 1.3)
+        if len > 25 then
+            local probe = pos + dir * math.min(len - 3, 100)
+            local g = Core.groundAt(probe, pos.Y + 2)
+            table.insert(candidates, g or probe)
+        end
     end
-    return best
+    local best, bestScore = nil, -math.huge
+    for _, c in ipairs(candidates) do
+        if c then
+            local distFromExp = flatDist(c, expPos)
+            local distFromMe = flatDist(c, pos)
+            if distFromMe > 8 and Core.computeWaypoints(pos, c) then
+                local score = distFromExp - distFromMe * 0.12
+                if score > bestScore then bestScore, best = score, c end
+            end
+        end
+    end
+    fleeAnchor.target = best
+    fleeAnchor.at = tick()
+    if best then
+        local v = Vector3.new(best.X - pos.X, 0, best.Z - pos.Z)
+        fleeAnchor.dir = v.Magnitude > 0.1 and v.Unit or nil
+    else
+        fleeAnchor.dir = nil
+    end
+    return fleeAnchor.dir
 end
 
 function Core.fleeStep(pos, expPos, prevDir, panic)
+    local anchor = Core.updateFleeAnchor(pos, expPos, false)
     local toExp = Vector3.new(expPos.X - pos.X, 0, expPos.Z - pos.Z)
     local expDist = toExp.Magnitude
     local toExpU = expDist > 0.1 and toExp.Unit or Vector3.new(0, 0, 1)
-    local openDirs = 0
     local best, bestScore, bestLen
     for a = 0, 337.5, 22.5 do
         local rad = math.rad(a)
         local dir = Vector3.new(math.cos(rad), 0, math.sin(rad))
         local len = math.min(clearance(pos, dir, 42) - 0.6, 30)
         if len > 4 then
-            openDirs = openDirs + 1
             local endp = pos + dir * len
             local gain = Vector3.new(endp.X - expPos.X, 0, endp.Z - expPos.Z).Magnitude - expDist
             local score = gain + len * 0.6
             local toward = dir:Dot(toExpU)
-            if toward > 0.25 then score = score - 55 * toward end
-            if prevDir then score = score + dir:Dot(prevDir) * (panic and 4 or 7) end
+            if toward > 0.25 then score = score - 60 * toward end
+            if anchor then score = score + dir:Dot(anchor) * 20 end
+            if prevDir then score = score + dir:Dot(prevDir) * (panic and 3 or 5) end
             score = score + rng:NextNumber(0, 3)
             if not best or score > bestScore then best, bestScore, bestLen = dir, score, len end
         end
     end
-    if openDirs <= 2 then
-        local exitPoint = findExit(pos)
-        if exitPoint then
-            local toExit = Vector3.new(exitPoint.X - pos.X, 0, exitPoint.Z - pos.Z)
-            if toExit.Magnitude > 1 then
-                local len = math.min(clearance(pos, toExit.Unit, 20, 1.2), toExit.Magnitude)
-                if len > 2 then return toExit.Unit, len end
-            end
+    if not best and fleeAnchor.target then
+        local toExit = Vector3.new(fleeAnchor.target.X - pos.X, 0, fleeAnchor.target.Z - pos.Z)
+        if toExit.Magnitude > 1 then
+            local len = math.min(clearance(pos, toExit.Unit, 20, 1.2), toExit.Magnitude)
+            if len > 2 then return toExit.Unit, len end
         end
     end
     return best, bestLen
@@ -820,7 +862,6 @@ end
 function Core.flee(ctx)
     local safeSince, prevDir, cornerSince = nil, nil, nil
     local lastPos, lastCheck, stuck = nil, tick(), 0
-    local lastDoorTroll = 0
     if ctx.onStart then ctx.onStart() end
     while ctx.active() and not dead() and alive() do
         if ctx.shouldStop and ctx.shouldStop() then break end
@@ -841,9 +882,7 @@ function Core.flee(ctx)
         if dir then
             cornerSince = nil
             prevDir = dir
-            if tick() - lastDoorTroll > 1 and Core.troll(dir, true) then
-                lastDoorTroll = tick()
-            end
+            Core.troll(dir, true)
             hum:MoveTo(pos + dir * len)
         else
             cornerSince = cornerSince or tick()
@@ -855,9 +894,9 @@ function Core.flee(ctx)
                 hum:MoveTo(pos + Vector3.new(-away.Z, 0, away.X) * 8)
             end
             if tick() - cornerSince > 1 then
-                local exitPoint = findExit(pos)
-                if exitPoint then
-                    Core.navigate(exitPoint, {
+                Core.updateFleeAnchor(pos, hrp.Position, true)
+                if fleeAnchor.target then
+                    Core.navigate(fleeAnchor.target, {
                         active = ctx.active, sprint = true, force = true, emergency = true,
                         maxTime = 5, stopDist = 6, noWeave = true, noPause = true
                     })
@@ -865,8 +904,7 @@ function Core.flee(ctx)
                 cornerSince = nil
             end
         end
-        local sprintOk = panic or d <= Core.thresholds().los * 1.1
-        Core.setSprint(sprintOk and Core.wantSprint(panic))
+        Core.setSprint(Core.wantSprint(panic))
         if tick() - lastCheck >= 0.45 then
             if lastPos and (pos - lastPos).Magnitude < 0.9 then stuck = stuck + 1 else stuck = 0 end
             lastPos, lastCheck = pos, tick()
@@ -1228,20 +1266,20 @@ local function triggerStation(prompt, active)
         if openTask() then return true end
         pcall(function()
             prompt:InputHoldBegin()
-            task.wait((prompt.HoldDuration or 0) + rng:NextNumber(0.08, 0.25))
+            task.wait((prompt.HoldDuration or 0) + rng:NextNumber(0.05, 0.15))
             prompt:InputHoldEnd()
         end)
         local t0 = tick()
         while tick() - t0 < 1.4 do
             if openTask() then return true end
-            task.wait(0.08)
+            task.wait(0.06)
         end
         if fireproximityprompt then
             pcall(fireproximityprompt, prompt)
             t0 = tick()
-            while tick() - t0 < 1.2 do
+            while tick() - t0 < 1.0 do
                 if openTask() then return true end
-                task.wait(0.08)
+                task.wait(0.06)
             end
         end
         if not active() or Core.taskDanger() then return false end
@@ -1275,14 +1313,30 @@ local function doStation(st, active)
         return "skip"
     end
     local label = st.label
+    local root = myRoot()
+    if not root then return "failed" end
+
     local pts = approachPoints(st)
+    local reachable = {}
+    for _, p in ipairs(pts) do
+        if Core.computeWaypoints(root.Position, p) then table.insert(reachable, p) end
+    end
+    if #reachable == 0 and Core.computeWaypoints(root.Position, st.pos) then
+        table.insert(reachable, st.pos)
+    end
+    if #reachable == 0 then
+        failedUntil[prompt] = tick() + 20
+        dbg("station not reachable right now, skipping for a while")
+        return "nopath"
+    end
+
     local arriveR = math.max(3, (prompt.MaxActivationDistance or 10) - 1.6)
     local res = "failed"
-    for i = 1, math.max(1, math.min(2, #pts)) do
-        local goalPt = pts[i] or st.pos
+    for i = 1, math.min(2, #reachable) do
+        local goalPt = reachable[i]
         res = Core.navigate(goalPt, {
             active = active, sprint = true, maxTime = 80, stopDist = 3.5,
-            arrived = (not pts[i]) and function(pos) return (pos - st.pos).Magnitude <= arriveR end or nil,
+            arrived = (goalPt == st.pos) and function(pos) return (pos - st.pos).Magnitude <= arriveR end or nil,
             onTick = function(d) setStatus("Walking to " .. label .. " (" .. math.floor(d) .. " studs)") end,
             onStuck = function() setStatus("Blocked - finding a way around") end,
             shouldStop = function() return (Core.threat()) >= 1 end
@@ -1294,16 +1348,19 @@ local function doStation(st, active)
         failedUntil[prompt] = tick() + (res == "aborted" and 2 or 30)
         return res
     end
-    task.wait(rng:NextNumber(0.3, 1.0))
+
+    task.wait(rng:NextNumber(0.05, 0.25))
     if not prompt.Enabled then
         failedUntil[prompt] = tick() + 10
         return "skip"
     end
+
     setStatus("Starting the " .. label .. " task")
     if not triggerStation(prompt, active) then
         failedUntil[prompt] = tick() + 25
         return "failed"
     end
+
     waitTaskEnd(active)
     task.wait(rng:NextNumber(0.4, 1.2))
     Core.lastScan = 0
@@ -1478,6 +1535,6 @@ FH.panel = function()
     end)
     FH.crearOpcion("Auto Activate when you're Scientist", function(v) FH.sashaAutoActivate = v end)
     Core.statsCard(tracker, teal)
-    Core.infoCard("While it is on, Auto Catcher (Legit), Auto Tube (Legit) and Legit Console Minigame are forced on and every Insta toggle is turned off. Turning it off switches those three off again. Sasha never hides: she only stays still or keeps running. Doors are opened and left open, unless the Experiment is actively chasing her, in which case she closes a door right after crossing it. LMS means a 1v1 against the Experiment. Scientist only.")
+    Core.infoCard("While it is on, Auto Catcher (Legit), Auto Tube (Legit) and Legit Console Minigame are forced on and every Insta toggle is turned off. Sasha never hides: she only stands still or keeps running, biased toward a real, pathfinding-validated escape route so she doesn't corner herself. Doors are opened and left open, unless the Experiment is actively chasing her through one, in which case she closes it right after actually crossing. LMS means a 1v1 against the Experiment. Scientist only.")
 end
 FH.p10 = true
