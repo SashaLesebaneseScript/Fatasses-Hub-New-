@@ -16,26 +16,21 @@ local function dbg(...)
     if getgenv().FH_DEBUG then print("[FH Sasha]", ...) end
 end
 
-local Core = {lms = false, stations = {}, doorPrompts = {}, lastScan = 0, profile = "scientist", trackers = {}, live = {}}
+local Core = {stations = {}, doorPrompts = {}, lastScan = 0, profile = "scientist", trackers = {}, live = {}}
 FH.sashaCore = Core
 Core.rng, Core.dead, Core.track, Core.dbg = rng, dead, track, dbg
 
 local PROFILES = {
-    scientist = {
-        normal = {wall = 34, los = 68, panic = 105, close = 20},
-        lms = {wall = 55, los = 105, panic = 150, close = 28}
-    },
-    classS = {
-        normal = {wall = 45, los = 85, panic = 115, close = 24},
-        lms = {wall = 60, los = 115, panic = 155, close = 30}
-    }
+    scientist = {wall = 34, los = 68, panic = 105, close = 20},
+    classS = {wall = 45, los = 85, panic = 115, close = 24}
 }
 function Core.setProfile(name)
     Core.profile = PROFILES[name] and name or "scientist"
 end
 function Core.thresholds()
-    local p = PROFILES[Core.profile]
-    return Core.lms and p.lms or p.normal
+    local base = PROFILES[Core.profile]
+    if not Core.isLMS() then return base end
+    return {wall = base.wall * 1.55, los = base.los * 1.55, panic = base.panic * 1.4, close = base.close * 1.35}
 end
 
 local function myRoot()
@@ -140,7 +135,10 @@ function Core.clearLine(a, b)
 end
 
 local SPR = {on = false, method = "native", fails = 0, pressedAt = 0, startedAt = 0, restUntil = 0, base = 10}
+local STAM = {val = 1, at = 0, mode = "unknown"}
 local SPRINT_SPEED = 30
+local DRAIN_PER_SEC = 1 / 7
+local REGEN_PER_SEC = 1 / 5
 
 local function fakeInput(state)
     return {
@@ -237,7 +235,7 @@ function Core.setSprint(on)
     end
 end
 
-local function readStamina()
+local function readStaminaRaw()
     local pg = LP:FindFirstChild("PlayerGui")
     local sg = pg and pg:FindFirstChild("SprintGui")
     if sg then
@@ -245,13 +243,13 @@ local function readStamina()
         if txt and txt:IsA("TextLabel") then
             local a, b = txt.Text:match("(%d+%.?%d*)%s*/%s*(%d+%.?%d*)")
             if a and b and tonumber(b) and tonumber(b) > 0 then
-                return math.clamp(tonumber(a) / tonumber(b), 0, 1)
+                return math.clamp(tonumber(a) / tonumber(b), 0, 1), "gui"
             end
         end
         local fill = sg:FindFirstChild("FillFrame", true)
         if fill and fill:IsA("GuiObject") then
             local sx = fill.Size.X.Scale
-            if sx >= 0 and sx <= 1.01 then return math.clamp(sx, 0, 1) end
+            if sx >= 0 and sx <= 1.01 then return math.clamp(sx, 0, 1), "gui" end
         end
     end
     local char = LP.Character
@@ -260,26 +258,39 @@ local function readStamina()
         local okM, mx = pcall(function() return st.MaxValue end)
         local v = tonumber(st.Value)
         mx = okM and tonumber(mx) or 100
-        if v and mx and mx > 0 then return math.clamp(v / mx, 0, 1) end
+        if v and mx and mx > 0 then return math.clamp(v / mx, 0, 1), "value" end
     end
-    return nil
+    return nil, "none"
+end
+
+track(RS.Heartbeat:Connect(function(dt)
+    local v, mode = readStaminaRaw()
+    if v ~= nil then
+        STAM.val, STAM.mode = v, mode
+    else
+        STAM.mode = "sim"
+        if SPR.on then
+            STAM.val = math.max(0, STAM.val - dt * DRAIN_PER_SEC)
+        else
+            STAM.val = math.min(1, STAM.val + dt * REGEN_PER_SEC)
+        end
+    end
+end))
+
+function Core.staminaFrac()
+    return STAM.val
 end
 
 local function computeWant(emergency)
     local now = tick()
     if now < SPR.restUntil and not emergency then return false end
-    local r = readStamina()
-    local timeMode = SPR.method == "force" or r == nil or (SPR.on and r >= 0.99 and now - SPR.startedAt > 4)
-    if timeMode then
-        local maxRun = emergency and 11 or 6.5
-        if SPR.on and now - SPR.startedAt > maxRun then
-            SPR.restUntil = now + (emergency and 2 or 3.5)
-            return false
-        end
-        return true
+    local r = STAM.val
+    if SPR.on then
+        local ok = r > (emergency and 0.07 or 0.16)
+        if not ok then SPR.restUntil = now + (emergency and 1.5 or 3.5) end
+        return ok
     end
-    if SPR.on then return r > (emergency and 0.07 or 0.18) end
-    return r >= (emergency and 0.2 or 0.5)
+    return r >= (emergency and 0.2 or 0.45)
 end
 
 local wantAt, wantVal, wantEm = 0, false, nil
@@ -330,6 +341,30 @@ local function expVelocity(hrp)
     return Vector3.new(d.X, 0, d.Z) / dt
 end
 
+local LMSS = {at = 0, since = nil, state = false}
+function Core.isLMS() return LMSS.state end
+function Core.updateLMS()
+    local now = tick()
+    if now - LMSS.at < 0.5 then return LMSS.state end
+    LMSS.at = now
+    local exp = FH.getExperiment()
+    local others = 0
+    if exp and exp ~= LP then
+        for _, p in ipairs(PL:GetPlayers()) do
+            if p ~= LP and p ~= exp then
+                local c = p.Character
+                local h = c and c:FindFirstChildOfClass("Humanoid")
+                local r = c and c:FindFirstChild("HumanoidRootPart")
+                if h and r and h.Health > 0 then others = others + 1 end
+            end
+        end
+    end
+    local cond = exp ~= nil and exp ~= LP and others == 0 and alive()
+    if cond then LMSS.since = LMSS.since or now else LMSS.since = nil end
+    LMSS.state = cond and (now - LMSS.since >= 2) or false
+    return LMSS.state
+end
+
 local TH = {at = 0, level = 0, dist = math.huge, los = false, approaching = false, lastBad = 0, panicUntil = 0}
 function Core.threat()
     local now = tick()
@@ -373,31 +408,9 @@ function Core.taskDanger()
     return false
 end
 
-local LMSS = {at = 0, since = nil}
-function Core.updateLMS()
-    local now = tick()
-    if now - LMSS.at < 0.5 then return Core.lms end
-    LMSS.at = now
-    local exp = FH.getExperiment()
-    local others = 0
-    if exp then
-        for _, p in ipairs(PL:GetPlayers()) do
-            if p ~= LP and p ~= exp then
-                local c = p.Character
-                local h = c and c:FindFirstChildOfClass("Humanoid")
-                local r = c and c:FindFirstChild("HumanoidRootPart")
-                if h and r and h.Health > 0 then others = others + 1 end
-            end
-        end
-    end
-    local cond = exp ~= nil and exp ~= LP and others == 0 and alive()
-    if cond then LMSS.since = LMSS.since or now else LMSS.since = nil end
-    Core.lms = cond and (now - LMSS.since >= 2.5) or false
-    return Core.lms
-end
-
 local DOOR_WORDS = {"door", "puerta", "gate", "open", "close", "abrir", "cerrar"}
 local doorFired = {}
+local chasingDoors = {}
 
 local function promptText(p)
     return (tostring(p.ActionText) .. " " .. tostring(p.ObjectText) .. " " .. p.Name .. " " ..
@@ -431,11 +444,11 @@ local function pressPrompt(p)
     end
 end
 
-function Core.tryDoor(dir)
+local function nearbyDoor(dir, maxLen)
     local root = myRoot()
-    if not root then return false end
-    local hit = workspace:Raycast(root.Position + Vector3.new(0, 0.5, 0), dir * 9, rayParams())
-    if not hit then return false end
+    if not root then return nil end
+    local hit = workspace:Raycast(root.Position + Vector3.new(0, 0.5, 0), dir * (maxLen or 9), rayParams())
+    if not hit then return nil end
     local best, bestD = nil, 14
     for _, p in ipairs(Core.doorPrompts) do
         if p.Parent and p.Enabled then
@@ -446,6 +459,11 @@ function Core.tryDoor(dir)
             end
         end
     end
+    return best
+end
+
+function Core.tryDoor(dir)
+    local best = nearbyDoor(dir)
     if not best then return false end
     local st = doorState(best)
     if st == "open" then return false end
@@ -457,7 +475,26 @@ function Core.tryDoor(dir)
     rec.t = tick()
     doorFired[best] = rec
     pressPrompt(best)
-    dbg("door toggled, state was", tostring(st))
+    chasingDoors[best] = nil
+    dbg("door opened")
+    return true
+end
+
+function Core.troll(dir, beingChased)
+    if not beingChased then return false end
+    local best = nearbyDoor(dir, 10)
+    if not best then return false end
+    local st = doorState(best)
+    if st ~= "open" then return false end
+    if chasingDoors[best] and tick() - chasingDoors[best] < 2.5 then return false end
+    chasingDoors[best] = tick()
+    task.delay(0.35, function()
+        if dead() then return end
+        if doorState(best) == "open" then
+            pressPrompt(best)
+            dbg("door closed behind us to troll")
+        end
+    end)
     return true
 end
 
@@ -586,7 +623,7 @@ local function wallSafe(pos, target)
     local look = math.min(len, 6)
     if clearance(pos, dir, look, 1.2) >= look - 0.3 then return target end
     local best, bestScore
-    for _, off in ipairs({25, -25, 50, -50, 75, -75}) do
+    for _, off in ipairs({25, -25, 50, -50, 75, -75, 100, -100}) do
         local d2 = CFrame.Angles(0, math.rad(off), 0):VectorToWorldSpace(dir)
         local c2 = clearance(pos, d2, 7, 1.2)
         if c2 >= 5.5 then
@@ -595,7 +632,7 @@ local function wallSafe(pos, target)
         end
     end
     if best then return pos + best * 6 end
-    return target
+    return pos
 end
 
 function Core.navigate(goal, opts)
@@ -612,6 +649,7 @@ function Core.navigate(goal, opts)
     local amp = rng:NextNumber(0.6, 1.1)
     local nextStutter = tick() + rng:NextNumber(5, 10)
     local steerDir = nil
+    local wasBlocked = false
 
     while true do
         RS.Heartbeat:Wait()
@@ -675,7 +713,22 @@ function Core.navigate(goal, opts)
             end
         end
 
+        local before = target
         target = wallSafe(pos, target)
+        local blocked = (target - before).Magnitude > 0.5
+
+        if not opts.noDoors and blocked and not wasBlocked then
+            local dirToGoal = Vector3.new(before.X - pos.X, 0, before.Z - pos.Z)
+            if dirToGoal.Magnitude > 0.1 then
+                if Core.tryDoor(dirToGoal.Unit) then
+                    task.wait(0.55)
+                    needReplan = true
+                    target = pos
+                end
+            end
+        end
+        wasBlocked = blocked
+
         hum:MoveTo(target)
 
         local far = dGoal > 28 or opts.force
@@ -696,7 +749,7 @@ function Core.navigate(goal, opts)
                 if sdir.Magnitude > 0.1 then
                     sdir = sdir.Unit
                     if opts.onStuck then opts.onStuck() end
-                    if Core.tryDoor(sdir) then
+                    if not opts.noDoors and Core.tryDoor(sdir) then
                         task.wait(0.6)
                     else
                         local side = (stuck % 2 == 0) and Vector3.new(-sdir.Z, 0, sdir.X) or Vector3.new(sdir.Z, 0, -sdir.X)
@@ -713,63 +766,61 @@ function Core.navigate(goal, opts)
     end
 end
 
+local function findExit(pos)
+    local best, bestD = nil, 0
+    for _, s in pairs(Core.stations) do
+        local d = flatDist(s.pos, pos)
+        if d > 25 and d > bestD and Core.computeWaypoints(pos, s.pos) then best, bestD = s.pos, d end
+    end
+    if best then return best end
+    for a = 0, 337.5, 45 do
+        local rad = math.rad(a)
+        local dir = Vector3.new(math.cos(rad), 0, math.sin(rad))
+        local len = clearance(pos, dir, 60, 1.2)
+        if len > bestD then best, bestD = pos + dir * len, len end
+    end
+    return best
+end
+
 function Core.fleeStep(pos, expPos, prevDir, panic)
     local toExp = Vector3.new(expPos.X - pos.X, 0, expPos.Z - pos.Z)
     local expDist = toExp.Magnitude
     local toExpU = expDist > 0.1 and toExp.Unit or Vector3.new(0, 0, 1)
-    local rp = rayParams()
-    local eye = expPos + Vector3.new(0, 1.5, 0)
+    local openDirs = 0
     local best, bestScore, bestLen
     for a = 0, 337.5, 22.5 do
         local rad = math.rad(a)
         local dir = Vector3.new(math.cos(rad), 0, math.sin(rad))
         local len = math.min(clearance(pos, dir, 42) - 0.6, 30)
         if len > 4 then
+            openDirs = openDirs + 1
             local endp = pos + dir * len
             local gain = Vector3.new(endp.X - expPos.X, 0, endp.Z - expPos.Z).Magnitude - expDist
             local score = gain + len * 0.6
             local toward = dir:Dot(toExpU)
             if toward > 0.25 then score = score - 55 * toward end
             if prevDir then score = score + dir:Dot(prevDir) * (panic and 4 or 7) end
-            if panic then
-                local o = endp + Vector3.new(0, 1.5, 0)
-                if workspace:Raycast(o, eye - o, rp) then score = score + 20 end
-            end
             score = score + rng:NextNumber(0, 3)
             if not best or score > bestScore then best, bestScore, bestLen = dir, score, len end
+        end
+    end
+    if openDirs <= 2 then
+        local exitPoint = findExit(pos)
+        if exitPoint then
+            local toExit = Vector3.new(exitPoint.X - pos.X, 0, exitPoint.Z - pos.Z)
+            if toExit.Magnitude > 1 then
+                local len = math.min(clearance(pos, toExit.Unit, 20, 1.2), toExit.Magnitude)
+                if len > 2 then return toExit.Unit, len end
+            end
         end
     end
     return best, bestLen
 end
 
-function Core.pickHideSpot(expPos, pos)
-    local cands = {}
-    local function add(p)
-        if p then table.insert(cands, p) end
-    end
-    for _, s in pairs(Core.stations) do add(Core.groundAt(s.pos, s.pos.Y + 2)) end
-    for a = 0, 315, 45 do
-        local rad = math.rad(a)
-        local dir = Vector3.new(math.cos(rad), 0, math.sin(rad))
-        for _, r in ipairs({25, 45, 75}) do add(Core.groundAt(pos + dir * r, pos.Y + 2)) end
-    end
-    local best, bestScore
-    local eye = expPos + Vector3.new(0, 1.5, 0)
-    for _, p in ipairs(cands) do
-        local dEx = flatDist(p, expPos)
-        if dEx > 30 then
-            local o = p + Vector3.new(0, 1.5, 0)
-            local hidden = workspace:Raycast(o, eye - o, rayParams()) ~= nil
-            local score = dEx + (hidden and 45 or 0) - flatDist(p, pos) * 0.35 + rng:NextNumber(0, 5)
-            if not best or score > bestScore then best, bestScore = p, score end
-        end
-    end
-    return best
-end
-
 function Core.flee(ctx)
     local safeSince, prevDir, cornerSince = nil, nil, nil
     local lastPos, lastCheck, stuck = nil, tick(), 0
+    local lastDoorTroll = 0
     if ctx.onStart then ctx.onStart() end
     while ctx.active() and not dead() and alive() do
         if ctx.shouldStop and ctx.shouldStop() then break end
@@ -790,6 +841,9 @@ function Core.flee(ctx)
         if dir then
             cornerSince = nil
             prevDir = dir
+            if tick() - lastDoorTroll > 1 and Core.troll(dir, true) then
+                lastDoorTroll = tick()
+            end
             hum:MoveTo(pos + dir * len)
         else
             cornerSince = cornerSince or tick()
@@ -801,11 +855,11 @@ function Core.flee(ctx)
                 hum:MoveTo(pos + Vector3.new(-away.Z, 0, away.X) * 8)
             end
             if tick() - cornerSince > 1 then
-                local spot = Core.pickHideSpot(hrp.Position, pos)
-                if spot then
-                    Core.navigate(spot, {
+                local exitPoint = findExit(pos)
+                if exitPoint then
+                    Core.navigate(exitPoint, {
                         active = ctx.active, sprint = true, force = true, emergency = true,
-                        maxTime = 4, stopDist = 6, noWeave = true, noPause = true
+                        maxTime = 5, stopDist = 6, noWeave = true, noPause = true
                     })
                 end
                 cornerSince = nil
@@ -1256,7 +1310,6 @@ local function doStation(st, active)
     return "done"
 end
 
-local hideSpot, hideAt = nil, 0
 local function survive(active)
     local root = myRoot()
     local p, hrp = Core.expInfo()
@@ -1266,20 +1319,13 @@ local function survive(active)
         task.wait(0.4)
         return
     end
-    setStatus("LMS survival: staying away from the Experiment")
-    if not hideSpot or tick() - hideAt > 3 or flatDist(hideSpot, hrp.Position) < 32 then
-        hideSpot = Core.pickHideSpot(hrp.Position, root.Position)
-        hideAt = tick()
-    end
-    if hideSpot and flatDist(root.Position, hideSpot) > 6 then
-        Core.navigate(hideSpot, {
-            active = active, maxTime = 5, stopDist = 5, sprint = true,
-            shouldStop = function() return (Core.threat()) >= 1 end,
-            onStuck = function() setStatus("Blocked - finding a way around") end
-        })
+    local level = Core.threat()
+    if level >= 1 then
+        Core.flee({active = active, status = setStatus, onStart = leaveTask})
     else
+        setStatus("LMS: 1v1, staying alert and ready")
         Core.setSprint(false)
-        task.wait(0.3)
+        task.wait(0.25)
     end
 end
 
@@ -1432,6 +1478,6 @@ FH.panel = function()
     end)
     FH.crearOpcion("Auto Activate when you're Scientist", function(v) FH.sashaAutoActivate = v end)
     Core.statsCard(tracker, teal)
-    Core.infoCard("While it is on, Auto Catcher (Legit), Auto Tube (Legit) and Legit Console Minigame are forced on and every Insta toggle is turned off. Turning it off switches those three off again. Scientist only.")
+    Core.infoCard("While it is on, Auto Catcher (Legit), Auto Tube (Legit) and Legit Console Minigame are forced on and every Insta toggle is turned off. Turning it off switches those three off again. Sasha never hides: she only stays still or keeps running. Doors are opened and left open, unless the Experiment is actively chasing her, in which case she closes a door right after crossing it. LMS means a 1v1 against the Experiment. Scientist only.")
 end
 FH.p10 = true
