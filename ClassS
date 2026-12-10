@@ -6,6 +6,7 @@ local MAX_RANGE = 450
 
 local S = {aimlock = false, autoAim = false, autoShoot = false, silentAim = false}
 FH.classS = S
+FH.autoUnAim = false
 local cache = {pos = nil}
 
 local function getGui()
@@ -59,22 +60,12 @@ local function isAiming()
 end
 
 local function hasLOS(targetChar, origin, dest)
-    local ignore = {LP.Character}
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
-    for _ = 1, 8 do
-        params.FilterDescendantsInstances = ignore
-        local res = WS:Raycast(origin, dest - origin, params)
-        if not res then return true end
-        local inst = res.Instance
-        if inst:IsDescendantOf(targetChar) then return true end
-        if inst.Transparency >= 0.9 or not inst.CanCollide then
-            table.insert(ignore, inst)
-        else
-            return false
-        end
-    end
-    return false
+    params.FilterDescendantsInstances = {LP.Character}
+    local res = WS:Raycast(origin, dest - origin, params)
+    if not res then return true end
+    return res.Instance:IsDescendantOf(targetChar)
 end
 
 local function press(btn)
@@ -200,6 +191,34 @@ task.spawn(function()
     end
 end)
 
+local lostLosSince = nil
+task.spawn(function()
+    while true do
+        task.wait(0.15)
+        if not FH.autoUnAim or not isAiming() then
+            lostLosSince = nil
+            continue
+        end
+        local tChar, part = getTarget()
+        local head = LP.Character and LP.Character:FindFirstChild("Head")
+        if not (tChar and part and head) then
+            lostLosSince = nil
+            continue
+        end
+        if hasLOS(tChar, head.Position, part.Position) then
+            lostLosSince = nil
+        else
+            lostLosSince = lostLosSince or tick()
+            if tick() - lostLosSince >= 2 then
+                local gui = getGui()
+                local btn = gui and gui:FindFirstChild("AimButton")
+                press(btn)
+                lostLosSince = nil
+            end
+        end
+    end
+end)
+
 local origPanel = FH.panel
 FH.panel = function()
     origPanel()
@@ -209,5 +228,6 @@ FH.panel = function()
     opt("Auto Aim", function(v) S.autoAim = v end)
     opt("Auto Shoot", function(v) S.autoShoot = v; FH.classSAutoShoot = v end)
     opt("Silent Aim", function(v) S.silentAim = v; FH.silentAimActive = v end)
+    opt("Auto Un-Aim", function(v) FH.autoUnAim = v end)
 end
 FH.p5 = true
