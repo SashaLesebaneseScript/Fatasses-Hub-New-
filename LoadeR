@@ -1,9 +1,6 @@
 local TweenService = game:GetService("TweenService")
 local base = "https://raw.githubusercontent.com/SashaLesebaneseScript/Fatasses-Hub-New-/main/"
-local files = {
-    "MainGUI", "ESP", "Scientist", "ClassA", "ClassS", "Experiment",
-    "ExtraStuff", "Halloween", "Utilities", "AIScientist", "AIClassS", "SashaChat", "Features"
-}
+local files = {"MainGUI", "ESP", "Scientist", "ClassA", "ClassS", "Experiment", "ExtraStuff", "Halloween", "Utilities", "AIScientist", "AIClassS", "AIClassA", "SashaChat", "Features"}
 
 local MESSAGES = {
     MainGUI = {"Building the interface...", "Painting everything pink...", "Assembling the main window..."},
@@ -16,7 +13,8 @@ local MESSAGES = {
     Halloween = {"Counting the candies...", "Hanging the decorations...", "Carving a pumpkin..."},
     Utilities = {"Tuning performance...", "Mixing new themes...", "Packing the toolbox..."},
     AIScientist = {"Teaching Sasha survival instincts...", "Calibrating the autopilot...", "Practicing running away..."},
-    AIClassS = {"Teaching Sasha to aim...", "Sharpening the autopilot's crosshair...", "Practicing retreats..."},
+    AIClassS = {"Teaching Sasha to aim...", "Sharpening the crosshair...", "Practicing retreats..."},
+    AIClassA = {"Teaching Sasha first aid...", "Packing the medkit...", "Practicing bedside manner..."},
     SashaChat = {"Waking Sasha up...", "Brewing Sasha's coffee...", "Loading Sasha's attitude..."},
     Features = {"Writing the manual...", "Indexing every feature...", "Folding the cheat sheet..."}
 }
@@ -27,70 +25,69 @@ local function pickMessage(file)
     return "Loading " .. file .. "..."
 end
 
-local totalFiles = #files
-local errorOcurred = false
-local timestamp = tick()
+local failed = {}
+local total = #files
+local stamp = tostring(math.floor(tick()))
 
 for i, file in ipairs(files) do
-    if getgenv().FH and getgenv().FH.lsText then
-        getgenv().FH.lsText.Text = pickMessage(file)
-    end
-
-    local endProgress = i / totalFiles
-
-    local url = base .. file .. "?t=" .. tostring(math.floor(timestamp))
-    local ok, code = pcall(function() return game:HttpGet(url, true) end)
-
-    local waitTime = math.random(15, 25) / 10
-
-    if getgenv().FH and getgenv().FH.lsFill then
-        local tween = TweenService:Create(getgenv().FH.lsFill, TweenInfo.new(waitTime, Enum.EasingStyle.Linear), {Size = UDim2.new(endProgress, 0, 1, 0)})
-        tween:Play()
-        tween.Completed:Wait()
+    local FH = getgenv().FH
+    if FH and FH.lsText then FH.lsText.Text = pickMessage(file) end
+    local ok, code = pcall(function() return game:HttpGet(base .. file .. "?t=" .. stamp, true) end)
+    local waitTime = math.random(10, 18) / 10
+    if FH and FH.lsFill then
+        local tw = TweenService:Create(FH.lsFill, TweenInfo.new(waitTime, Enum.EasingStyle.Linear), {Size = UDim2.new(i / total, 0, 1, 0)})
+        tw:Play()
+        tw.Completed:Wait()
     else
         task.wait(waitTime)
     end
-
-    if ok and code and code ~= "" and not code:find("404: Not Found") then
-        local fn = loadstring(code)
+    if ok and type(code) == "string" and code ~= "" and not code:find("404: Not Found", 1, true) then
+        local fn, err = loadstring(code)
         if fn then
-            pcall(fn)
+            local ok2, err2 = pcall(fn)
+            if not ok2 then
+                failed[#failed + 1] = file
+                warn("[FH Loader] " .. file .. " crashed: " .. tostring(err2))
+            end
+        else
+            failed[#failed + 1] = file
+            warn("[FH Loader] " .. file .. " has a syntax error: " .. tostring(err))
         end
     else
-        errorOcurred = true
+        failed[#failed + 1] = file
+        warn("[FH Loader] could not download " .. file)
     end
-
-    task.wait(0.1)
+    task.wait(0.05)
 end
 
-if getgenv().FH then
-    if getgenv().FH.lsText then
-        if errorOcurred then
-            getgenv().FH.lsText.Text = "Error loading. Check your connection."
-            getgenv().FH.lsText.TextColor3 = Color3.fromRGB(255, 50, 50)
+getgenv().FH_LOAD_FAILED = failed
+local FH = getgenv().FH
+if FH then
+    if FH.lsText then
+        if #failed > 0 then
+            FH.lsText.Text = "Loaded with problems: " .. table.concat(failed, ", ")
+            FH.lsText.TextColor3 = Color3.fromRGB(255, 80, 80)
         else
-            getgenv().FH.lsText.Text = "Ready! Enjoy the hub."
-            if getgenv().FH.lsFill then
-                TweenService:Create(getgenv().FH.lsFill, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.new(1, 0, 1, 0)}):Play()
+            FH.lsText.Text = "Ready! Enjoy the hub."
+            if FH.lsFill then
+                TweenService:Create(FH.lsFill, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = UDim2.new(1, 0, 1, 0)}):Play()
             end
         end
     end
-    task.wait(0.8)
-
-    if getgenv().FH.lsFrame then
-        TweenService:Create(getgenv().FH.lsFrame, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 0)}):Play()
+    task.wait(#failed > 0 and 2.5 or 0.8)
+    if FH.lsFrame then
+        TweenService:Create(FH.lsFrame, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In), {Size = UDim2.new(0, 0, 0, 0)}):Play()
         task.wait(0.3)
     end
-
-    if getgenv().FH.ls then getgenv().FH.ls:Destroy() end
-
-    if getgenv().FH.sg then
-        getgenv().FH.sg.Enabled = true
+    if FH.ls then FH.ls:Destroy() end
+    if FH.sg then FH.sg.Enabled = true end
+    if FH.fr then
+        FH.fr.Size = UDim2.new(0, 0, 0, 0)
+        FH.fr.Visible = true
+        TweenService:Create(FH.fr, TweenInfo.new(0.6, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = UDim2.new(0, FH.BW, 0, FH.BH)}):Play()
     end
-    if getgenv().FH.fr then
-        getgenv().FH.fr.Size = UDim2.new(0, 0, 0, 0)
-        getgenv().FH.fr.Visible = true
-        TweenService:Create(getgenv().FH.fr, TweenInfo.new(0.6, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = UDim2.new(0, getgenv().FH.BW, 0, getgenv().FH.BH)}):Play()
+    if FH.panel then pcall(FH.panel) end
+    if #failed > 0 and FH.notify then
+        task.delay(1, function() FH.notify("Loader", "Problems: " .. table.concat(failed, ", "), "off") end)
     end
-    if getgenv().FH.panel then pcall(getgenv().FH.panel) end
 end
