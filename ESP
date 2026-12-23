@@ -1,247 +1,750 @@
+
 local FH = getgenv().FH
-if not FH or not FH.p1 then return end
-local WS, PL, LP = FH.WS, FH.PL, FH.LP
-local C = FH.C
+if not FH or not FH.p1 or FH.espCompleteLoaded then return end
 
-FH.espTasksCache = {}
-FH.espPlayersCache = {}
+FH.espCompleteLoaded = true
 
-local MAP_TYPE = {Map1 = "Patient", Map2 = "Tube", Map3 = "Panel"}
+local Players = FH.PL
+local LocalPlayer = FH.LP
+local RunService = FH.RS
+local Workspace = FH.WS
+local Lighting = game:GetService("Lighting")
 
-local function nearestAdornable(obj)
-    local cur = obj.Parent
-    while cur and cur ~= workspace do
-        if cur:IsA("Model") or cur:IsA("BasePart") then
-            return cur
-        end
-        cur = cur.Parent
-    end
-    return obj.Parent
+FH.espPlayers = FH.espPlayers or false
+FH.espPlayersName = FH.espPlayersName or false
+FH.espPlayersHP = FH.espPlayersHP or false
+FH.espRole = FH.espRole or false
+FH.espTasks = FH.espTasks or false
+FH.espTasksName = FH.espTasksName or false
+FH.espProgress = FH.espProgress or false
+FH.fullBright = FH.fullBright or false
+FH.lowFullBright = FH.lowFullBright or false
+FH.noFog = FH.noFog or false
+
+local playerVisuals = {}
+local taskVisuals = {}
+local connections = {}
+local lastUpdate = 0
+local lastTaskUpdate = 0
+
+local originalLighting
+local originalAtmospheres = {}
+
+local COLORS = {
+    Experiment = Color3.fromRGB(220, 55, 75),
+    ClassS = Color3.fromRGB(255, 190, 75),
+    Player = Color3.fromRGB(100, 235, 145),
+    Task = Color3.fromRGB(60, 220, 255),
+    Gray = Color3.fromRGB(145, 145, 145),
+    Text = Color3.fromRGB(255, 255, 255)
+}
+
+local function track(signal, callback)
+    local connection = signal:Connect(callback)
+    table.insert(connections, connection)
+    return connection
 end
 
-FH.startESP = function(v)
-    if not v then
-        for _, data in pairs(FH.espTasksCache) do
-            if data.hl then data.hl:Destroy() end
-            if data.bg then data.bg:Destroy() end
+local function getCharacter(player)
+    return player and player.Character
+end
+
+local function getHumanoid(character)
+    return character and character:FindFirstChildOfClass("Humanoid")
+end
+
+local function getRoot(character)
+    return character and character:FindFirstChild("HumanoidRootPart")
+end
+
+local function getRole(character)
+    if not character then return nil end
+
+    local marker = character:FindFirstChild("Experiment", true)
+
+    if marker and marker:IsA("BoolValue") and marker.Value then
+        return "[Experiment]", COLORS.Experiment
+    end
+
+    if character:FindFirstChild("Gun", true) then
+        return "[Class S]", COLORS.ClassS
+    end
+
+    return nil, nil
+end
+
+local function getOriginalHighlight(character)
+    if not character then return nil end
+
+    for _, object in ipairs(character:GetDescendants()) do
+        if object:IsA("Highlight") and object.Name ~= "FH_ESP_Highlight" then
+            return object
         end
-        FH.espTasksCache = {}
+    end
+
+    return nil
+end
+
+local function isGrayLobby(character)
+    local highlight = getOriginalHighlight(character)
+    if not highlight then return false end
+
+    local color = highlight.FillColor
+    local maximum = math.max(color.R, color.G, color.B)
+    local minimum = math.min(color.R, color.G, color.B)
+
+    return maximum - minimum <= 0.12
+end
+
+local function createTextLabel(parent, name, position)
+    local label = Instance.new("TextLabel")
+    label.Name = name
+    label.BackgroundTransparency = 1
+    label.Position = position
+    label.Size = UDim2.new(1, 0, 0, 19)
+    label.Font = Enum.Font.GothamBold
+    label.TextSize = 13
+    label.TextColor3 = COLORS.Text
+    label.TextStrokeColor3 = Color3.new(0, 0, 0)
+    label.TextStrokeTransparency = 0.15
+    label.TextXAlignment = Enum.TextXAlignment.Center
+    label.Text = ""
+    label.Visible = false
+    label.Parent = parent
+    return label
+end
+
+local function removePlayerVisual(character)
+    local visual = playerVisuals[character]
+    if not visual then return end
+
+    if visual.Highlight then
+        visual.Highlight:Destroy()
+    end
+
+    if visual.Billboard then
+        visual.Billboard:Destroy()
+    end
+
+    playerVisuals[character] = nil
+end
+
+local function createPlayerVisual(character)
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "FH_ESP_Highlight"
+    highlight.Adornee = character
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.FillTransparency = 0.7
+    highlight.OutlineTransparency = 0
+    highlight.Enabled = false
+    highlight.Parent = character
+
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "FH_ESP_Information"
+    billboard.Size = UDim2.fromOffset(190, 62)
+    billboard.StudsOffset = Vector3.new(0, 3.2, 0)
+    billboard.AlwaysOnTop = true
+    billboard.LightInfluence = 0
+    billboard.MaxDistance = 1500
+    billboard.Enabled = false
+    billboard.Parent = character
+
+    local visual = {
+        Highlight = highlight,
+        Billboard = billboard,
+        Name = createTextLabel(billboard, "PlayerName", UDim2.fromOffset(0, 0)),
+        HP = createTextLabel(billboard, "PlayerHP", UDim2.fromOffset(0, 19)),
+        Role = createTextLabel(billboard, "PlayerRole", UDim2.fromOffset(0, 38))
+    }
+
+    playerVisuals[character] = visual
+    return visual
+end
+
+local function updatePlayer(player)
+    if player == LocalPlayer then return end
+
+    local character = getCharacter(player)
+    if not character then return end
+
+    local humanoid = getHumanoid(character)
+    local root = getRoot(character)
+
+    if not humanoid or not root then
+        removePlayerVisual(character)
         return
     end
-    task.spawn(function()
-        while FH.on.espActive do
-            local maps = {
-                Map1 = WS:FindFirstChild("Map1"),
-                Map2 = WS:FindFirstChild("Map2"),
-                Map3 = WS:FindFirstChild("Map3"),
+
+    local visual = playerVisuals[character]
+
+    if not visual or not visual.Highlight.Parent then
+        visual = createPlayerVisual(character)
+    end
+
+    local role, roleColor = getRole(character)
+    local experiment = role == "[Experiment]"
+    local grayLobby = isGrayLobby(character)
+    local survivor = humanoid.Health > 0 and not experiment and not grayLobby
+
+    local highlightColor = experiment and COLORS.Experiment or COLORS.Player
+
+    if grayLobby then
+        highlightColor = COLORS.Gray
+    end
+
+    visual.Highlight.FillColor = highlightColor
+    visual.Highlight.OutlineColor = highlightColor
+    visual.Highlight.Enabled = FH.espPlayers
+
+    local adornee = character:FindFirstChild("Head") or root
+
+    visual.Billboard.Adornee = adornee
+    visual.Billboard.Enabled =
+        FH.espPlayersName or FH.espPlayersHP or FH.espRole
+
+    visual.Name.Visible = FH.espPlayersName
+    visual.Name.Text = player.DisplayName
+    visual.Name.TextColor3 = highlightColor
+
+    visual.HP.Visible = FH.espPlayersHP and survivor
+
+    if survivor then
+        visual.HP.Text =
+            tostring(math.ceil(humanoid.Health))
+            .. " / "
+            .. tostring(math.ceil(humanoid.MaxHealth))
+            .. " HP"
+
+        visual.HP.TextColor3 = Color3.fromRGB(120, 255, 150)
+    else
+        visual.HP.Text = ""
+    end
+
+    visual.Role.Visible = FH.espRole and not grayLobby and role ~= nil
+    visual.Role.Text = role or ""
+    visual.Role.TextColor3 = roleColor or COLORS.Text
+end
+
+local function hasPlayerESP()
+    return FH.espPlayers
+        or FH.espPlayersName
+        or FH.espPlayersHP
+        or FH.espRole
+end
+
+local function updatePlayers()
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            updatePlayer(player)
+        end
+    end
+
+    for character in pairs(playerVisuals) do
+        if not character.Parent then
+            removePlayerVisual(character)
+        end
+    end
+end
+
+local function findTaskContainer(index)
+    local name = "Task_" .. tostring(index)
+
+    local direct = Workspace:FindFirstChild(name)
+
+    if direct then
+        return direct
+    end
+
+    for _, object in ipairs(Workspace:GetDescendants()) do
+        if object.Name == name then
+            return object
+        end
+    end
+
+    return nil
+end
+
+local function getTaskTargets(container)
+    local targets = {}
+
+    for _, object in ipairs(container:GetDescendants()) do
+        if object:IsA("Model") then
+            if object.Name == "Patient"
+                or object.Name == "Tube"
+                or object.Name == "Panel" then
+
+                table.insert(targets, object)
+            end
+        end
+    end
+
+    return targets
+end
+
+local function getTaskProgress(container)
+    local matches = {}
+
+    for _, object in ipairs(container:GetDescendants()) do
+        if object:IsA("BillboardGui") then
+            for _, label in ipairs(object:GetDescendants()) do
+                if label:IsA("TextLabel") or label:IsA("TextButton") then
+                    local current, maximum = label.Text:match("(%d+)%s*/%s*(%d+)")
+
+                    if current and maximum == "4" then
+                        table.insert(matches, {
+                            Value = tonumber(current),
+                            Text = current .. "/4"
+                        })
+                    end
+                end
+            end
+        end
+    end
+
+    if #matches == 0 then
+        return nil
+    end
+
+    table.sort(matches, function(a, b)
+        return a.Value > b.Value
+    end)
+
+    return matches[1].Text
+end
+
+local function getTaskAdornee(model)
+    return model.PrimaryPart
+        or model:FindFirstChild("HumanoidRootPart", true)
+        or model:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function createTaskVisual(model)
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "FH_ESP_TaskHighlight"
+    highlight.Adornee = model
+    highlight.FillColor = COLORS.Task
+    highlight.OutlineColor = COLORS.Task
+    highlight.FillTransparency = 0.8
+    highlight.OutlineTransparency = 0
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.Enabled = false
+    highlight.Parent = model
+
+    local nameGui = Instance.new("BillboardGui")
+    nameGui.Name = "FH_ESP_TaskName"
+    nameGui.Size = UDim2.fromOffset(160, 24)
+    nameGui.StudsOffset = Vector3.new(0, 3, 0)
+    nameGui.AlwaysOnTop = true
+    nameGui.LightInfluence = 0
+    nameGui.Enabled = false
+    nameGui.Parent = model
+
+    local nameText = createTextLabel(
+        nameGui,
+        "Text",
+        UDim2.fromOffset(0, 0)
+    )
+
+    nameText.Size = UDim2.fromScale(1, 1)
+    nameText.Text = model.Name
+
+    local progressGui = Instance.new("BillboardGui")
+    progressGui.Name = "FH_ESP_TaskProgress"
+    progressGui.Size = UDim2.fromOffset(100, 24)
+    progressGui.StudsOffset = Vector3.new(0, 4.1, 0)
+    progressGui.AlwaysOnTop = true
+    progressGui.LightInfluence = 0
+    progressGui.Enabled = false
+    progressGui.Parent = model
+
+    local progressText = createTextLabel(
+        progressGui,
+        "Text",
+        UDim2.fromOffset(0, 0)
+    )
+
+    progressText.Size = UDim2.fromScale(1, 1)
+    progressText.TextColor3 = COLORS.Task
+    progressText.Text = ""
+
+    local visual = {
+        Highlight = highlight,
+        NameGui = nameGui,
+        NameText = nameText,
+        ProgressGui = progressGui,
+        ProgressText = progressText
+    }
+
+    taskVisuals[model] = visual
+    return visual
+end
+
+local function removeTaskVisual(model)
+    local visual = taskVisuals[model]
+    if not visual then return end
+
+    for _, object in pairs(visual) do
+        if typeof(object) == "Instance" then
+            object:Destroy()
+        end
+    end
+
+    taskVisuals[model] = nil
+end
+
+local function hasTaskESP()
+    return FH.espTasks or FH.espTasksName or FH.espProgress
+end
+
+local function updateTasks()
+    if not hasTaskESP() then
+        for model in pairs(taskVisuals) do
+            removeTaskVisual(model)
+        end
+
+        return
+    end
+
+    local active = {}
+
+    for index = 1, 3 do
+        local container = findTaskContainer(index)
+
+        if container then
+            local progress = getTaskProgress(container)
+
+            for _, model in ipairs(getTaskTargets(container)) do
+                active[model] = true
+
+                local visual = taskVisuals[model]
+
+                if not visual or not visual.Highlight.Parent then
+                    visual = createTaskVisual(model)
+                end
+
+                local adornee = getTaskAdornee(model)
+
+                visual.Highlight.Enabled = FH.espTasks
+
+                visual.NameGui.Enabled =
+                    FH.espTasksName and adornee ~= nil
+
+                visual.ProgressGui.Enabled =
+                    FH.espProgress and adornee ~= nil and progress ~= nil
+
+                visual.NameGui.Adornee = adornee
+                visual.ProgressGui.Adornee = adornee
+
+                visual.NameText.Text = model.Name
+                visual.ProgressText.Text = progress or ""
+            end
+        end
+    end
+
+    for model in pairs(taskVisuals) do
+        if not active[model] or not model.Parent then
+            removeTaskVisual(model)
+        end
+    end
+end
+
+local function saveLighting()
+    if originalLighting then return end
+
+    originalLighting = {
+        Brightness = Lighting.Brightness,
+        ClockTime = Lighting.ClockTime,
+        Ambient = Lighting.Ambient,
+        OutdoorAmbient = Lighting.OutdoorAmbient,
+        ColorShift_Top = Lighting.ColorShift_Top,
+        ColorShift_Bottom = Lighting.ColorShift_Bottom,
+        GlobalShadows = Lighting.GlobalShadows,
+        FogStart = Lighting.FogStart,
+        FogEnd = Lighting.FogEnd,
+        ExposureCompensation = Lighting.ExposureCompensation
+    }
+
+    table.clear(originalAtmospheres)
+
+    for _, object in ipairs(Lighting:GetChildren()) do
+        if object:IsA("Atmosphere") then
+            originalAtmospheres[object] = {
+                Density = object.Density,
+                Offset = object.Offset,
+                Haze = object.Haze,
+                Glare = object.Glare
             }
-            local function taskTypeFor(obj)
-                for mapName, label in pairs(MAP_TYPE) do
-                    local map = maps[mapName]
-                    if map and obj:IsDescendantOf(map) then return label end
-                end
-                return nil
-            end
-
-            for _, obj in ipairs(WS:GetDescendants()) do
-                if obj:IsA("BillboardGui") and not FH.espTasksCache[obj] then
-                    local txt = obj:FindFirstChildWhichIsA("TextLabel")
-                    if txt and txt.Text:match("%d+/%d+") then
-                        local progress = txt.Text
-                        local isComplete = (progress == "4/4")
-                        local label = taskTypeFor(obj) or "Task"
-                        local adornee = nearestAdornable(obj)
-
-                        if adornee then
-                            local color = isComplete and Color3.fromRGB(152, 255, 152) or C.accent
-
-                            local hl = Instance.new("Highlight")
-                            hl.Adornee = adornee
-                            hl.FillColor = color
-                            hl.OutlineColor = Color3.new(1,1,1)
-                            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                            hl.Parent = adornee
-
-                            local bg = Instance.new("BillboardGui")
-                            bg.Adornee = adornee
-                            bg.Size = UDim2.new(0, 120, 0, 40)
-                            bg.StudsOffset = Vector3.new(0, 2, 0)
-                            bg.AlwaysOnTop = true
-                            bg.Parent = adornee
-
-                            local nameTxt = Instance.new("TextLabel", bg)
-                            nameTxt.Size = UDim2.new(1, 0, 0.5, 0)
-                            nameTxt.Position = UDim2.new(0, 0, 0.5, 0)
-                            nameTxt.BackgroundTransparency = 1
-                            nameTxt.Text = label
-                            nameTxt.TextColor3 = color
-                            nameTxt.TextStrokeTransparency = 0
-                            nameTxt.Font = Enum.Font.GothamBold
-                            nameTxt.TextScaled = true
-
-                            local progTxt = Instance.new("TextLabel", bg)
-                            progTxt.Size = UDim2.new(1, 0, 0.5, 0)
-                            progTxt.Position = UDim2.new(0, 0, 0, 0)
-                            progTxt.BackgroundTransparency = 1
-                            progTxt.Text = progress
-                            progTxt.TextColor3 = color
-                            progTxt.TextStrokeTransparency = 0
-                            progTxt.Font = Enum.Font.GothamBold
-                            progTxt.TextScaled = true
-
-                            FH.espTasksCache[obj] = {hl = hl, bg = bg, txt = nameTxt, progTxt = progTxt, baseText = txt}
-                        end
-                    end
-                end
-            end
-
-            for obj, data in pairs(FH.espTasksCache) do
-                if not obj.Parent or not data.baseText.Parent then
-                    if data.hl then data.hl:Destroy() end
-                    if data.bg then data.bg:Destroy() end
-                    FH.espTasksCache[obj] = nil
-                else
-                    local progress = data.baseText.Text
-                    local isComplete = (progress == "4/4")
-                    local color = isComplete and Color3.fromRGB(152, 255, 152) or C.accent
-
-                    data.hl.FillColor = color
-                    data.txt.TextColor3 = color
-                    data.progTxt.Text = progress
-                    data.progTxt.TextColor3 = color
-                end
-            end
-            task.wait(1)
         end
-    end)
-end
-
-FH.startEP = function(v)
-    if not v then
-        for _, data in pairs(FH.espPlayersCache) do
-            if data.hl then data.hl:Destroy() end
-            if data.bg then data.bg:Destroy() end
-        end
-        FH.espPlayersCache = {}
-        return
     end
-    task.spawn(function()
-        while FH.on.espPlActive do
-            local expPlayer = FH.getExperiment() or nil
-            local expHRP = expPlayer and expPlayer.Character and expPlayer.Character:FindFirstChild("HumanoidRootPart")
-
-            for _, p in ipairs(PL:GetPlayers()) do
-                if p ~= LP and p.Character then
-                    local char = p.Character
-                    local hum = char:FindFirstChildOfClass("Humanoid")
-                    local hrp = char:FindFirstChild("HumanoidRootPart")
-
-                    if hum and hum.Health > 0 and hrp then
-                        local distToExp = expHRP and (expHRP.Position - hrp.Position).Magnitude or 9999
-                        local color = Color3.fromRGB(150, 150, 150)
-                        local showHealth = false
-
-                        if expPlayer then
-                            if p == expPlayer then
-                                color = Color3.fromRGB(220, 20, 60)
-                            elseif distToExp < 600 then
-                                color = Color3.fromRGB(152, 255, 152)
-                                showHealth = true
-                            end
-                        end
-
-                        if not FH.espPlayersCache[char] then
-                            local hl = Instance.new("Highlight")
-                            hl.Parent = char
-                            hl.Adornee = char
-                            hl.FillColor = color
-                            hl.OutlineColor = color
-                            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-
-                            local bg = Instance.new("BillboardGui")
-                            bg.Parent = char
-                            bg.Adornee = char
-                            bg.Size = UDim2.new(0, 120, 0, 40)
-                            bg.StudsOffset = Vector3.new(0, 3, 0)
-                            bg.AlwaysOnTop = true
-
-                            local txt = Instance.new("TextLabel", bg)
-                            txt.Size = UDim2.new(1, 0, 0.5, 0)
-                            txt.Position = UDim2.new(0, 0, 0, 0)
-                            txt.BackgroundTransparency = 1
-                            txt.Text = p.Name
-                            txt.TextColor3 = color
-                            txt.TextStrokeTransparency = 0
-                            txt.Font = Enum.Font.GothamBold
-                            txt.TextScaled = true
-
-                            local hpTxt = Instance.new("TextLabel", bg)
-                            hpTxt.Size = UDim2.new(1, 0, 0.5, 0)
-                            hpTxt.Position = UDim2.new(0, 0, 0.5, 0)
-                            hpTxt.BackgroundTransparency = 1
-                            hpTxt.Text = ""
-                            hpTxt.TextColor3 = color
-                            hpTxt.TextStrokeTransparency = 0
-                            hpTxt.Font = Enum.Font.GothamBold
-                            hpTxt.TextScaled = true
-                            hpTxt.Visible = showHealth
-
-                            FH.espPlayersCache[char] = {hl = hl, bg = bg, txt = txt, hpTxt = hpTxt}
-                        else
-                            local data = FH.espPlayersCache[char]
-                            data.hl.FillColor = color
-                            data.hl.OutlineColor = color
-                            data.txt.TextColor3 = color
-                            data.hpTxt.TextColor3 = color
-                            data.hpTxt.Visible = showHealth
-                            if showHealth then
-                                data.hpTxt.Text = math.floor(hum.Health) .. " / " .. math.floor(hum.MaxHealth)
-                            end
-                        end
-                    end
-                end
-            end
-            for char, data in pairs(FH.espPlayersCache) do
-                if not char.Parent then
-                    if data.hl then data.hl:Destroy() end
-                    if data.bg then data.bg:Destroy() end
-                    FH.espPlayersCache[char] = nil
-                end
-            end
-            task.wait(0.5)
-        end
-    end)
 end
 
-local fbSaved = nil
+local function restoreLighting()
+    if not originalLighting then return end
 
-local origPanel = FH.panel
-FH.panel = function()
-    origPanel()
-    local opt = FH.crearOpcion
-
-    if FH.pestana == "ESP" then
-        opt("ESP Tasks", function(v) FH.on.espActive = v; FH.startESP(v) end)
-        opt("ESP Players", function(v) FH.on.espPlActive = v; FH.startEP(v) end)
-        opt("Full Bright", function(v)
-            local L = game.Lighting
-            if v then
-                if not fbSaved then
-                    fbSaved = {
-                        Brightness = L.Brightness, ClockTime = L.ClockTime, FogEnd = L.FogEnd,
-                        Ambient = L.Ambient, OutdoorAmbient = L.OutdoorAmbient
-                    }
-                end
-                L.Brightness = 1
-                L.ClockTime = 14
-                L.FogEnd = 100000
-                L.Ambient = Color3.fromRGB(110, 110, 110)
-                L.OutdoorAmbient = Color3.fromRGB(120, 120, 120)
-            elseif fbSaved then
-                for k, val in pairs(fbSaved) do L[k] = val end
-                fbSaved = nil
-            end
+    for property, value in pairs(originalLighting) do
+        pcall(function()
+            Lighting[property] = value
         end)
     end
+
+    for object, values in pairs(originalAtmospheres) do
+        if object and object.Parent then
+            for property, value in pairs(values) do
+                pcall(function()
+                    object[property] = value
+                end)
+            end
+        end
+    end
+
+    originalLighting = nil
+    table.clear(originalAtmospheres)
 end
-FH.p2 = true
+
+local function applyLighting()
+    local active = FH.fullBright or FH.lowFullBright or FH.noFog
+
+    if not active then
+        restoreLighting()
+        return
+    end
+
+    saveLighting()
+
+    if FH.fullBright then
+        Lighting.Brightness = 3
+        Lighting.ClockTime = 14
+        Lighting.Ambient = Color3.new(1, 1, 1)
+        Lighting.OutdoorAmbient = Color3.new(1, 1, 1)
+        Lighting.GlobalShadows = false
+        Lighting.ExposureCompensation = 0.5
+    elseif FH.lowFullBright then
+        Lighting.Brightness = 1.6
+        Lighting.ClockTime = 14
+        Lighting.Ambient = Color3.fromRGB(175, 175, 175)
+        Lighting.OutdoorAmbient = Color3.fromRGB(190, 190, 190)
+        Lighting.GlobalShadows = false
+        Lighting.ExposureCompensation = 0.15
+    else
+        Lighting.Brightness = originalLighting.Brightness
+        Lighting.ClockTime = originalLighting.ClockTime
+        Lighting.Ambient = originalLighting.Ambient
+        Lighting.OutdoorAmbient = originalLighting.OutdoorAmbient
+        Lighting.GlobalShadows = originalLighting.GlobalShadows
+        Lighting.ExposureCompensation = originalLighting.ExposureCompensation
+    end
+
+    if FH.noFog then
+        Lighting.FogStart = 0
+        Lighting.FogEnd = 1000000
+
+        for _, object in ipairs(Lighting:GetChildren()) do
+            if object:IsA("Atmosphere") then
+                object.Density = 0
+                object.Haze = 0
+                object.Glare = 0
+            end
+        end
+    else
+        Lighting.FogStart = originalLighting.FogStart
+        Lighting.FogEnd = originalLighting.FogEnd
+
+        for object, values in pairs(originalAtmospheres) do
+            if object and object.Parent then
+                for property, value in pairs(values) do
+                    object[property] = value
+                end
+            end
+        end
+    end
+end
+
+local function refreshESP()
+    updatePlayers()
+    updateTasks()
+    applyLighting()
+end
+
+local function cleanupVisuals()
+    for character in pairs(playerVisuals) do
+        removePlayerVisual(character)
+    end
+
+    for model in pairs(taskVisuals) do
+        removeTaskVisual(model)
+    end
+end
+
+local function stopESP()
+    FH.espPlayers = false
+    FH.espPlayersName = false
+    FH.espPlayersHP = false
+    FH.espRole = false
+    FH.espTasks = false
+    FH.espTasksName = false
+    FH.espProgress = false
+    FH.fullBright = false
+    FH.lowFullBright = false
+    FH.noFog = false
+
+    cleanupVisuals()
+    restoreLighting()
+end
+
+local oldPanel = FH.panel
+
+FH.panel = function(...)
+    oldPanel(...)
+
+    if string.lower(tostring(FH.pestana)) ~= "esp" then
+        return
+    end
+
+    FH.crearSeccion("PLAYER ESP")
+
+    FH.crearOpcion("ESP Players", function(enabled)
+        FH.espPlayers = enabled
+        updatePlayers()
+    end)
+
+    FH.crearOpcion("ESP Players Name", function(enabled)
+        FH.espPlayersName = enabled
+        updatePlayers()
+    end)
+
+    FH.crearOpcion("ESP Players HP", function(enabled)
+        FH.espPlayersHP = enabled
+        updatePlayers()
+    end)
+
+    FH.crearOpcion("ESP Role", function(enabled)
+        FH.espRole = enabled
+        updatePlayers()
+    end)
+
+    FH.crearSeccion("TASK ESP")
+
+    FH.crearOpcion("ESP Tasks", function(enabled)
+        FH.espTasks = enabled
+        updateTasks()
+    end)
+
+    FH.crearOpcion("ESP Tasks Name", function(enabled)
+        FH.espTasksName = enabled
+        updateTasks()
+    end)
+
+    FH.crearOpcion("ESP Progress", function(enabled)
+        FH.espProgress = enabled
+        updateTasks()
+    end)
+
+    FH.crearSeccion("LIGHTING")
+
+    FH.crearOpcion("Full Bright", function(enabled)
+        FH.fullBright = enabled
+
+        if enabled then
+            FH.lowFullBright = false
+            FH.est["Low Full Bright"] = false
+        end
+
+        applyLighting()
+    end)
+
+    FH.crearOpcion("Low Full Bright", function(enabled)
+        FH.lowFullBright = enabled
+
+        if enabled then
+            FH.fullBright = false
+            FH.est["Full Bright"] = false
+        end
+
+        applyLighting()
+    end)
+
+    FH.crearOpcion("No Fog", function(enabled)
+        FH.noFog = enabled
+        applyLighting()
+    end)
+end
+
+track(Players.PlayerRemoving, function(player)
+    if player.Character then
+        removePlayerVisual(player.Character)
+    end
+end)
+
+track(Players.PlayerAdded, function(player)
+    track(player.CharacterAdded, function()
+        task.wait(0.5)
+
+        if FH.p1 and hasPlayerESP() then
+            updatePlayer(player)
+        end
+    end)
+end)
+
+for _, player in ipairs(Players:GetPlayers()) do
+    track(player.CharacterAdded, function()
+        task.wait(0.5)
+
+        if FH.p1 and hasPlayerESP() then
+            updatePlayer(player)
+        end
+    end)
+end
+
+track(RunService.Heartbeat, function()
+    if not FH.p1 then
+        stopESP()
+
+        for _, connection in ipairs(connections) do
+            if connection.Connected then
+                connection:Disconnect()
+            end
+        end
+
+        return
+    end
+
+    local now = os.clock()
+
+    if now - lastUpdate >= 0.4 then
+        lastUpdate = now
+
+        if hasPlayerESP() then
+            updatePlayers()
+        end
+    end
+
+    if now - lastTaskUpdate >= 0.5 then
+        lastTaskUpdate = now
+
+        if hasTaskESP() then
+            updateTasks()
+        end
+    end
+end)
+
+local oldCleanup = FH.cleanup
+
+FH.cleanup = function(...)
+    stopESP()
+
+    for _, connection in ipairs(connections) do
+        if connection.Connected then
+            connection:Disconnect()
+        end
+    end
+
+    if oldCleanup then
+        return oldCleanup(...)
+    end
+end
+
+if string.lower(tostring(FH.pestana)) == "esp" then
+    FH.panel()
+end
+
+refreshESP()
