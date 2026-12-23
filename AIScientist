@@ -1,361 +1,585 @@
 local FH = getgenv().FH
-if not FH or not FH.p1 or FH.p10 then return end
-local RS, PL, LP, RST = FH.RS, FH.PL, FH.LP, FH.RST
-local C = FH.C
-local PFS = game:GetService("PathfindingService")
-local VIM = nil
-pcall(function() VIM = game:GetService("VirtualInputManager") end)
-local rng = Random.new()
+if not FH or not FH.p1 or FH.aiScientistModuleLoaded then return end
 
-local function dead() return getgenv().FH ~= FH end
-local function track(c) if FH.track then FH.track(c) end return c end
-local function dbg(...) if getgenv().FH_DEBUG then print("[FH Sasha]", ...) end end
+FH.aiScientistModuleLoaded = true
 
-if not FH.addPanel then
-    local reg, orig = {}, FH.panel
-    FH.panel = function()
-        local ok, e = pcall(orig)
-        if not ok then warn("[FH] a tab module failed:", e) end
-        for _, f in ipairs(reg[FH.pestana] or {}) do
-            local ok2, e2 = pcall(f)
-            if not ok2 then warn("[FH] tab builder failed:", e2) end
-        end
-    end
-    FH.addPanel = function(tab, f)
-        reg[tab] = reg[tab] or {}
-        table.insert(reg[tab], f)
-    end
-end
+local Players = FH.PL
+local LocalPlayer = FH.LP
+local RunService = FH.RS
+local Workspace = FH.WS
+local PathfindingService = game:GetService("PathfindingService")
 
-pcall(function()
-    for _, b in ipairs(FH.sb:GetChildren()) do
-        local l = b:IsA("TextButton") and b:FindFirstChildOfClass("TextLabel")
-        if l and not l:FindFirstChildOfClass("UITextSizeConstraint") then
-            l.TextScaled = true
-            l.Size = UDim2.new(1, -34, 1, 0)
-            local k = Instance.new("UITextSizeConstraint")
-            k.MaxTextSize, k.MinTextSize = 13, 8
-            k.Parent = l
-        end
-    end
-end)
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
-local Core = {stations = {}, doors = {}, lastScan = 0, scanning = false, trackers = {}, live = {}, sections = {}, profile = "scientist"}
-FH.sashaCore = Core
-Core.rng, Core.dead, Core.track, Core.dbg = rng, dead, track, dbg
-
-local PROFILES = {
-    scientist = {wall = 46, los = 95, panic = 140, close = 26},
-    classS = {wall = 45, los = 85, panic = 115, close = 24},
+local AI = {
+    Enabled = false,
+    Mode = "Waiting for Scientist",
+    Connections = {},
+    SavedFlags = nil,
+    StartMoney = nil,
+    CurrentMoney = 0,
+    LastMove = 0,
+    LastTarget = nil,
+    LastPath = 0,
+    Waypoints = {},
+    WaypointIndex = 1,
+    Path = nil,
+    Blocked = false,
+    LastThreat = 0,
+    LastScan = 0,
+    Target = nil,
+    Busy = false
 }
-function Core.setProfile(n) Core.profile = PROFILES[n] and n or "scientist" end
-function Core.thresholds()
-    local b = PROFILES[Core.profile]
-    if not Core.isLMS() then return b end
-    return {wall = b.wall * 1.55, los = b.los * 1.55, panic = b.panic * 1.4, close = b.close * 1.35}
+
+FH.AIScientist = AI
+
+local function getCharacter()
+    return LocalPlayer.Character
 end
 
-local function myRoot() local c = LP.Character return c and c:FindFirstChild("HumanoidRootPart") end
-local function myHum() local c = LP.Character return c and c:FindFirstChildOfClass("Humanoid") end
-local function alive() local h = myHum() return h ~= nil and h.Health > 0 end
-local function flat(a, b) return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude end
-local function hip()
-    local r, h = myRoot(), myHum()
-    if r and h then return h.HipHeight + r.Size.Y / 2 end
-    return 3
+local function getHumanoid()
+    local character = getCharacter()
+    return character and character:FindFirstChildOfClass("Humanoid")
 end
-local function posOf(i)
-    if not i or i == workspace then return nil end
-    if i:IsA("Attachment") then return i.WorldPosition end
-    if i:IsA("BasePart") then return i.Position end
-    if i:IsA("Model") then
-        local ok, cf = pcall(function() return i:GetPivot() end)
-        if ok then return cf.Position end
-    end
-    if i:IsA("BillboardGui") and i.Adornee then return posOf(i.Adornee) end
-    return posOf(i.Parent)
-end
-Core.myRoot, Core.myHum, Core.alive, Core.flat, Core.posOf = myRoot, myHum, alive, flat, posOf
 
-local rp, rpAt = nil, 0
-local function rayParams()
-    if rp and tick() - rpAt < 0.5 then return rp end
-    local list = {}
-    for _, p in ipairs(PL:GetPlayers()) do
-        if p.Character then list[#list + 1] = p.Character end
-    end
-    rp = RaycastParams.new()
-    rp.FilterType = Enum.RaycastFilterType.Exclude
-    rp.FilterDescendantsInstances = list
-    rp.RespectCanCollide = true
-    rpAt = tick()
-    return rp
+local function getRoot()
+    local character = getCharacter()
+    return character and character:FindFirstChild("HumanoidRootPart")
 end
-Core.rayParams = rayParams
 
-local function clearance(pos, dir, maxLen, radius)
-    radius = radius or 1.3
-    local travelled, origin = 0, pos
-    for _ = 1, 4 do
-        local rem = maxLen - travelled
-        if rem <= 0.2 then return maxLen end
-        local ok, r = pcall(function() return workspace:Spherecast(origin, radius, dir * rem, rayParams()) end)
-        if not ok then r = workspace:Raycast(origin, dir * rem, rayParams()) end
-        if not r then return maxLen end
-        if r.Normal.Y > 0.65 then
-            local step = r.Distance + 0.8
-            travelled, origin = travelled + step, origin + dir * step
-        else
-            return travelled + r.Distance
+local function hasClassScript()
+    local containers = {
+        LocalPlayer,
+        LocalPlayer:FindFirstChild("PlayerScripts"),
+        getCharacter()
+    }
+
+    for _, container in ipairs(containers) do
+        if container then
+            for _, object in ipairs(container:GetDescendants()) do
+                if object:IsA("LocalScript") or object:IsA("ModuleScript") then
+                    local name = string.lower(object.Name)
+                    if name:find("heal") or name:find("aim") or name:find("curar") or name:find("apuntar") then
+                        return true
+                    end
+                end
+            end
         end
     end
-    return travelled
-end
-Core.clearance = clearance
 
-function Core.groundAt(pos, topY)
-    local r = workspace:Raycast(Vector3.new(pos.X, topY, pos.Z), Vector3.new(0, -50, 0), rayParams())
-    if r then return r.Position + Vector3.new(0, hip(), 0) end
-    return nil
+    return false
 end
 
-function Core.canCut(a, b)
-    if math.abs(b.Y - a.Y) > 3.2 then return false end
-    local d = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
-    local len = d.Magnitude
-    if len < 1 then return true end
-    local u = d.Unit
-    if clearance(a, u, len, 1.7) < len - 0.3 then return false end
-    for _, s in ipairs({0.34, 0.67, 1}) do
-        if not workspace:Raycast(a + u * (len * s), Vector3.new(0, -9, 0), rayParams()) then return false end
+local function isScientist()
+    if FH.isKiller and FH.isKiller(LocalPlayer) then
+        return false
     end
+
+    if FH.getExperiment then
+        local experiment = FH.getExperiment()
+        if experiment == LocalPlayer then
+            return false
+        end
+    end
+
+    if hasClassScript() then
+        return false
+    end
+
+    for i = 1, 3 do
+        if not PlayerGui:FindFirstChild("TaskGuiMap" .. i, true) then
+            return false
+        end
+    end
+
     return true
 end
 
-local SPR = {on = false, method = "native", fails = 0, pressedAt = 0, startedAt = 0, restUntil = 0, base = 10}
-local STAM = {val = 1}
-local SPRINT_SPEED = 30
+local function getMoney()
+    local leaderstats = LocalPlayer:FindFirstChild("leaderstats")
+    local data = leaderstats and leaderstats:FindFirstChild("Data")
 
-local function fakeInput(state)
-    return {UserInputType = Enum.UserInputType.Touch, UserInputState = state, KeyCode = Enum.KeyCode.Unknown, Position = Vector3.new(), Delta = Vector3.new()}
-end
-local function fireAll(sig, ...)
-    local a, n = {...}, select("#", ...)
-    if firesignal and pcall(function() firesignal(sig, table.unpack(a, 1, n)) end) then return true end
-    if getconnections then
-        local g, conns = pcall(getconnections, sig)
-        if g and conns then
-            for _, c in ipairs(conns) do
-                pcall(function()
-                    if c.Function then c.Function(table.unpack(a, 1, n)) elseif c.Fire then c:Fire(table.unpack(a, 1, n)) end
-                end)
-            end
-            return true
-        end
+    if data and (data:IsA("IntValue") or data:IsA("NumberValue")) then
+        return data.Value
     end
-    return false
+
+    return 0
 end
-local function sprintBtn()
-    local pg = LP:FindFirstChild("PlayerGui")
-    local sg = pg and pg:FindFirstChild("SprintGui")
-    return sg and sg:FindFirstChild("SprintButton", true)
-end
-local function pressSprint(on)
-    FH.isSprintingManually = on
-    if VIM then pcall(function() VIM:SendKeyEvent(on, Enum.KeyCode.LeftShift, false, game) end) end
-    local b = sprintBtn()
-    if b then
-        if on then
-            fireAll(b.InputBegan, fakeInput(Enum.UserInputState.Begin), false)
-            pcall(function() fireAll(b.MouseButton1Down) end)
-        else
-            fireAll(b.InputEnded, fakeInput(Enum.UserInputState.End), false)
-            pcall(function() fireAll(b.MouseButton1Up) end)
-        end
+
+local function setMode(mode)
+    AI.Mode = mode
+    if AI.ModeLabel then
+        AI.ModeLabel.Text = mode
     end
 end
-local function verifySprint()
-    task.delay(0.45, function()
-        if dead() or not SPR.on or SPR.method ~= "native" then return end
-        local h = myHum()
-        if not h then return end
-        if h.WalkSpeed >= 20 then
-            SPR.fails = 0
-        else
-            SPR.fails += 1
-            if SPR.fails >= 2 then
-                SPR.method = "force"
-                dbg("sprint input had no effect, forcing sprint speed")
+
+local function updateMoney()
+    if AI.StartMoney == nil then
+        AI.CurrentMoney = 0
+    else
+        AI.CurrentMoney = math.max(0, getMoney() - AI.StartMoney)
+    end
+
+    if AI.MoneyLabel then
+        AI.MoneyLabel.Text = "+$" .. tostring(math.floor(AI.CurrentMoney))
+    end
+end
+
+local function saveFlags()
+    AI.SavedFlags = {
+        tube = FH.autoTubeLegit,
+        panel = FH.consoleLegit,
+        catcher = FH.autoCatcherLegit
+    }
+end
+
+local function enableLegitSystems()
+    FH.autoTubeLegit = true
+    FH.consoleLegit = true
+    FH.autoCatcherLegit = true
+
+    if FH.startGen then
+        pcall(FH.startGen)
+    end
+end
+
+local function restoreFlags()
+    if not AI.SavedFlags then return end
+
+    FH.autoTubeLegit = AI.SavedFlags.tube
+    FH.consoleLegit = AI.SavedFlags.panel
+    FH.autoCatcherLegit = AI.SavedFlags.catcher
+
+    AI.SavedFlags = nil
+end
+
+local function getExperiment()
+    if FH.getExperiment then
+        local success, result = pcall(FH.getExperiment)
+        if success and result and result ~= LocalPlayer then
+            return result
+        end
+    end
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and FH.isKiller and FH.isKiller(player) then
+            return player
+        end
+    end
+
+    return nil
+end
+
+local function getDistance(a, b)
+    if not a or not b then return math.huge end
+    return (a.Position - b.Position).Magnitude
+end
+
+local function canSeeTarget(target)
+    local root = getRoot()
+    local targetRoot = target and target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+
+    if not root or not targetRoot then return false end
+
+    local direction = targetRoot.Position - root.Position
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {getCharacter()}
+
+    local result = Workspace:Raycast(root.Position, direction, params)
+    return result == nil or result.Instance:IsDescendantOf(target.Character)
+end
+
+local function getThreat()
+    local experiment = getExperiment()
+    if not experiment then return nil, math.huge, false end
+
+    local root = getRoot()
+    local targetRoot = experiment.Character and experiment.Character:FindFirstChild("HumanoidRootPart")
+
+    if not root or not targetRoot then
+        return nil, math.huge, false
+    end
+
+    local distance = getDistance(root, targetRoot)
+    return experiment, distance, canSeeTarget(experiment)
+end
+
+local function findObjective()
+    local root = getRoot()
+    if not root then return nil end
+
+    local candidates = {}
+
+    for _, object in ipairs(Workspace:GetDescendants()) do
+        if object:IsA("BasePart") or object:IsA("ProximityPrompt") then
+            local name = string.lower(object.Name)
+            local parent = object.Parent
+            local position
+
+            if object:IsA("ProximityPrompt") then
+                local part = parent and (parent:IsA("BasePart") and parent or parent:FindFirstChildWhichIsA("BasePart", true))
+                position = part and part.Position
+            else
+                position = object.Position
             end
+
+            if position then
+                local kind
+
+                if name:find("tube") then
+                    kind = "Tube"
+                elseif name:find("patient") then
+                    kind = "Patient"
+                elseif name:find("console") or name:find("panel") then
+                    kind = "Panel"
+                end
+
+                if kind then
+                    table.insert(candidates, {
+                        Object = object,
+                        Position = position,
+                        Kind = kind,
+                        Distance = (root.Position - position).Magnitude
+                    })
+                end
+            end
+        end
+    end
+
+    table.sort(candidates, function(a, b)
+        return a.Distance < b.Distance
+    end)
+
+    return candidates[1]
+end
+
+local function getStamina()
+    local stamina = LocalPlayer:FindFirstChild("Stamina", true)
+    if stamina and stamina:IsA("ValueBase") then
+        return stamina.Value
+    end
+
+    local gui = PlayerGui:FindFirstChild("SprintGui", true)
+    if gui then
+        local text = gui:FindFirstChild("StaminaText", true)
+        if text and text:IsA("TextLabel") then
+            return tonumber(text.Text:match("[%d%.]+"))
+        end
+    end
+
+    return 100
+end
+
+local function setSprint(enabled)
+    local humanoid = getHumanoid()
+    if not humanoid then return end
+
+    local stamina = getStamina()
+
+    if enabled and stamina > 0 then
+        local vim = game:GetService("VirtualInputManager")
+        pcall(function()
+            vim:SendKeyEvent(true, Enum.KeyCode.LeftShift, false, game)
+        end)
+    else
+        local vim = game:GetService("VirtualInputManager")
+        pcall(function()
+            vim:SendKeyEvent(false, Enum.KeyCode.LeftShift, false, game)
+        end)
+    end
+end
+
+local function stopMovement()
+    local humanoid = getHumanoid()
+    if humanoid then
+        humanoid:MoveTo(getRoot().Position)
+    end
+
+    setSprint(false)
+    AI.Target = nil
+    AI.Waypoints = {}
+    AI.WaypointIndex = 1
+end
+
+local function moveTo(position, sprint)
+    local root = getRoot()
+    local humanoid = getHumanoid()
+
+    if not root or not humanoid then return end
+
+    if sprint and getStamina() > 5 then
+        setSprint(true)
+    else
+        setSprint(false)
+    end
+
+    if tick() - AI.LastPath < 1.2 and AI.Target and (AI.Target - position).Magnitude < 5 then
+        return
+    end
+
+    AI.LastPath = tick()
+    AI.Target = position
+
+    local path = PathfindingService:CreatePath({
+        AgentRadius = 2,
+        AgentHeight = 5,
+        AgentCanJump = true,
+        WaypointSpacing = 5
+    })
+
+    local success = pcall(function()
+        path:ComputeAsync(root.Position, position)
+    end)
+
+    if success and path.Status == Enum.PathStatus.Success then
+        AI.Path = path
+        AI.Waypoints = path:GetWaypoints()
+        AI.WaypointIndex = 2
+
+        local waypoint = AI.Waypoints[AI.WaypointIndex]
+        if waypoint then
+            if waypoint.Action == Enum.PathWaypointAction.Jump then
+                humanoid.Jump = true
+            end
+            humanoid:MoveTo(waypoint.Position)
+        end
+    else
+        humanoid:MoveTo(position)
+    end
+end
+
+local function escapeFrom(experiment)
+    local root = getRoot()
+    local targetRoot = experiment and experiment.Character and experiment.Character:FindFirstChild("HumanoidRootPart")
+
+    if not root or not targetRoot then return end
+
+    local away = root.Position - targetRoot.Position
+    if away.Magnitude < 0.1 then
+        away = Vector3.new(1, 0, 0)
+    end
+
+    away = away.Unit
+
+    local destination = root.Position + away * 65
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    rayParams.FilterDescendantsInstances = {getCharacter()}
+
+    local result = Workspace:Raycast(root.Position, away * 65, rayParams)
+    if result then
+        destination = root.Position + away * math.max(12, result.Distance - 5)
+    end
+
+    setMode("Avoiding Experiment")
+    moveTo(destination, true)
+end
+
+local function processObjective(objective)
+    if not objective then
+        setMode("Searching for Tasks")
+        return
+    end
+
+    local root = getRoot()
+    if not root then return end
+
+    setMode("Completing " .. objective.Kind)
+
+    if (root.Position - objective.Position).Magnitude > 8 then
+        moveTo(objective.Position, true)
+    else
+        stopMovement()
+        setMode("Completing " .. objective.Kind)
+    end
+end
+
+local function countSurvivors()
+    local count = 0
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player ~= getExperiment() then
+            local character = player.Character
+            local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+            if humanoid and humanoid.Health > 0 then
+                count += 1
+            end
+        end
+    end
+
+    return count
+end
+
+local function runAI()
+    if not AI.Enabled then return end
+
+    if not isScientist() then
+        setMode("Waiting for Scientist")
+        stopMovement()
+        return
+    end
+
+    enableLegitSystems()
+    updateMoney()
+
+    local experiment, distance, visible = getThreat()
+
+    if experiment and distance <= 40 and visible then
+        AI.LastThreat = tick()
+        escapeFrom(experiment)
+        return
+    end
+
+    if countSurvivors() == 0 then
+        setMode("Last Scientist")
+    end
+
+    local objective = findObjective()
+    processObjective(objective)
+end
+
+local function startAI()
+    if AI.Enabled then return end
+
+    AI.Enabled = true
+    AI.StartMoney = getMoney()
+    AI.CurrentMoney = 0
+
+    saveFlags()
+    enableLegitSystems()
+    updateMoney()
+
+    setMode("Waiting for Scientist")
+
+    AI.Loop = RunService.Heartbeat:Connect(function()
+        if not AI.Enabled then return end
+
+        if tick() - AI.LastScan >= 0.2 then
+            AI.LastScan = tick()
+            pcall(runAI)
         end
     end)
 end
-track(RS.RenderStepped:Connect(function()
-    if SPR.on and SPR.method == "force" then
-        local h = myHum()
-        if h and h.WalkSpeed < SPRINT_SPEED then h.WalkSpeed = SPRINT_SPEED end
+
+local function stopAI()
+    AI.Enabled = false
+
+    if AI.Loop then
+        AI.Loop:Disconnect()
+        AI.Loop = nil
+    end
+
+    restoreFlags()
+    stopMovement()
+
+    AI.StartMoney = nil
+    AI.CurrentMoney = 0
+
+    setMode("Disabled")
+    updateMoney()
+end
+
+local function createStatus()
+    local panel = FH.oc
+    if not panel then return end
+
+    local card = FH.UIKit.new("Frame", {
+        Name = "AIScientistStatus",
+        Size = UDim2.new(1, -8, 0, 92),
+        BackgroundColor3 = FH.C.bg_card,
+        BorderSizePixel = 0,
+        Parent = panel
+    })
+
+    FH.UIKit.corner(card, 10)
+    FH.UIKit.stroke(card, FH.C.border, 1)
+
+    local money = FH.UIKit.new("TextLabel", {
+        Name = "MoneyValue",
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 14, 0, 9),
+        Size = UDim2.new(1, -28, 0, 31),
+        Font = Enum.Font.GothamBold,
+        Text = "+$0",
+        TextSize = 21,
+        TextColor3 = FH.C.success,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Parent = card
+    })
+
+    local modeTitle = FH.UIKit.new("TextLabel", {
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 14, 0, 45),
+        Size = UDim2.new(0, 55, 0, 20),
+        Font = Enum.Font.GothamSemibold,
+        Text = "Mode:",
+        TextSize = 11,
+        TextColor3 = FH.C.text_sub,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Parent = card
+    })
+
+    local mode = FH.UIKit.new("TextLabel", {
+        Name = "ModeValue",
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 65, 0, 45),
+        Size = UDim2.new(1, -79, 0, 20),
+        Font = Enum.Font.GothamMedium,
+        Text = AI.Mode,
+        TextSize = 11,
+        TextColor3 = FH.C.text,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        Parent = card
+    })
+
+    AI.MoneyLabel = money
+    AI.ModeLabel = mode
+end
+
+local oldPanel = FH.panel
+
+FH.panel = function(...)
+    oldPanel(...)
+
+    if FH.pestana ~= "Sasha Autopilot" then
+        return
+    end
+
+    FH.crearSeccion("SCIENTIST AI")
+
+    FH.crearOpcion("Auto Play", function(enabled)
+        if enabled then
+            startAI()
+        else
+            stopAI()
+        end
+    end)
+
+    createStatus()
+    updateMoney()
+    setMode(AI.Mode)
+end
+
+if FH.pestana == "Sasha Autopilot" then
+    FH.panel()
+end
+
+FH.track(RunService.Heartbeat:Connect(function()
+    if AI.Enabled then
+        updateMoney()
     end
 end))
-function Core.setSprint(on)
-    if on then
-        if not SPR.on then
-            SPR.on, SPR.startedAt, SPR.pressedAt = true, tick(), tick()
-            local h = myHum()
-            if h and h.WalkSpeed < 20 then SPR.base = h.WalkSpeed end
-            pressSprint(true)
-            verifySprint()
-        elseif tick() - SPR.pressedAt > 2.5 then
-            SPR.pressedAt = tick()
-            pressSprint(true)
-        end
-    elseif SPR.on then
-        SPR.on = false
-        pressSprint(false)
-        local h = myHum()
-        if h and SPR.method == "force" and h.WalkSpeed >= 20 then h.WalkSpeed = SPR.base end
-    end
-end
 
-local function readStam()
-    local pg = LP:FindFirstChild("PlayerGui")
-    local sg = pg and pg:FindFirstChild("SprintGui")
-    if sg then
-        local t = sg:FindFirstChild("StaminaText", true)
-        if t and t:IsA("TextLabel") then
-            local a, b = t.Text:match("(%d+%.?%d*)%s*/%s*(%d+%.?%d*)")
-            if a and b and tonumber(b) and tonumber(b) > 0 then return math.clamp(tonumber(a) / tonumber(b), 0, 1) end
-        end
-        local f = sg:FindFirstChild("FillFrame", true)
-        if f and f:IsA("GuiObject") and f.Size.X.Scale >= 0 and f.Size.X.Scale <= 1.01 then return math.clamp(f.Size.X.Scale, 0, 1) end
-    end
-    local st = LP.Character and LP.Character:FindFirstChild("Stam")
-    if st and st:IsA("ValueBase") then
-        local okM, mx = pcall(function() return st.MaxValue end)
-        mx = okM and tonumber(mx) or 100
-        local v = tonumber(st.Value)
-        if v and mx > 0 then return math.clamp(v / mx, 0, 1) end
-    end
-    return nil
-end
-track(RS.Heartbeat:Connect(function(dt)
-    local v = readStam()
-    if v ~= nil then
-        STAM.val = v
-    elseif SPR.on then
-        STAM.val = math.max(0, STAM.val - dt / 7)
-    else
-        STAM.val = math.min(1, STAM.val + dt / 5)
+FH.track(LocalPlayer.CharacterAdded:Connect(function()
+    task.wait(1)
+    if AI.Enabled then
+        setMode("Waiting for Scientist")
     end
 end))
-local wantAt, wantVal, wantEm = 0, false, nil
-function Core.wantSprint(emergency)
-    if tick() - wantAt < 0.1 and wantEm == emergency then return wantVal end
-    wantAt, wantEm = tick(), emergency
-    local now, r = tick(), STAM.val
-    if now < SPR.restUntil and not emergency then
-        wantVal = false
-    elseif SPR.on then
-        wantVal = r > (emergency and 0.07 or 0.16)
-        if not wantVal then SPR.restUntil = now + (emergency and 1.5 or 3.5) end
-    else
-        wantVal = r >= (emergency and 0.2 or 0.45)
-    end
-    return wantVal
-end
 
-function Core.expInfo()
-    local p = FH.getExperiment()
-    if not p or p == LP then return nil end
-    local c = p.Character
-    local h = c and c:FindFirstChildOfClass("Humanoid")
-    local r = c and c:FindFirstChild("HumanoidRootPart")
-    if not (h and r and h.Health > 0) then return nil end
-    return p, r
-end
-local function headPos()
-    local h = LP.Character and LP.Character:FindFirstChild("Head")
-    if h then return h.Position end
-    local r = myRoot()
-    return r and r.Position + Vector3.new(0, 1.5, 0) or nil
-end
-local function losTo(part)
-    local o = headPos()
-    if not o then return false end
-    return workspace:Raycast(o, part.Position - o, rayParams()) == nil
-end
-local eh, ehFor = {}, nil
-local function expVel(hrp)
-    local now = tick()
-    if ehFor ~= hrp then eh, ehFor = {}, hrp end
-    eh[#eh + 1] = {t = now, p = hrp.Position}
-    while #eh > 0 and now - eh[1].t > 0.6 do table.remove(eh, 1) end
-    if #eh < 2 then return Vector3.zero end
-    local a, b = eh[1], eh[#eh]
-    local dt = b.t - a.t
-    if dt < 0.15 then return Vector3.zero end
-    local d = b.p - a.p
-    return Vector3.new(d.X, 0, d.Z) / dt
-end
-
-local LMSS = {at = 0, since = nil, state = false}
-function Core.isLMS() return LMSS.state end
-function Core.updateLMS()
-    local now = tick()
-    if now - LMSS.at < 0.5 then return LMSS.state end
-    LMSS.at = now
-    local exp, others = FH.getExperiment(), 0
-    if exp and exp ~= LP then
-        for _, p in ipairs(PL:GetPlayers()) do
-            if p ~= LP and p ~= exp then
-                local c = p.Character
-                local h = c and c:FindFirstChildOfClass("Humanoid")
-                if h and h.Health > 0 and c:FindFirstChild("HumanoidRootPart") then others += 1 end
-            end
-        end
-    end
-    local cond = exp ~= nil and exp ~= LP and others == 0 and alive()
-    if cond then LMSS.since = LMSS.since or now else LMSS.since = nil end
-    LMSS.state = cond and (now - LMSS.since >= 2) or false
-    return LMSS.state
-end
-
-local TH = {at = 0, level = 0, dist = math.huge, los = false, lastBad = 0, panicUntil = 0}
-function Core.threat()
-    local now = tick()
-    if now - TH.at < 0.1 then return TH.level, TH.dist, TH.los end
-    TH.at = now
-    local root = myRoot()
-    local _, hrp = Core.expInfo()
-    if not (root and hrp) then
-        TH.level, TH.dist, TH.los = 0, math.huge, false
-        return TH.level, TH.dist, TH.los
-    end
-    local d = (root.Position - hrp.Position).Magnitude
-    local los = losTo(hrp)
-    local vel = expVel(hrp)
-    local toMe = Vector3.new(root.Position.X - hrp.Position.X, 0, root.Position.Z - hrp.Position.Z)
-    local closing = toMe.Magnitude > 0.1 and vel:Dot(toMe.Unit) or 0
-    local approaching = vel.Magnitude > 12 and closing > 9
-    local T = Core.thresholds()
-    local level = 0
-    if (los and approaching and d <= T.panic) or d <= T.close then
-        level = 2
-    elseif (los and d <= T.los) or (not los and d <= T.wall) then
-        level = 1
-    end
-    if level > 0 then TH.lastBad = now end
-    if level == 0 and now - TH.lastBad < 1.6 and d <= (los and T.los or T.wall) * 1.35 then level = 1 end
-    if level == 2 then TH.panicUntil = now + 1.4 end
-    if level == 1 and now < TH.panicUntil then level = 2 end
-    TH.level, TH.dist, TH.los = level, d, los
-    return level, d, los
-end
-function Core.taskDanger()
-    local level, d, los = Core.threat()
-    return level >= 2 or (los and d <= 52) or (not los and d <= 26)
-end
-
-local DOOR_WORDS = {"door", "puerta", "gate", "open", "close", "abrir", "cerrar"}
-local doorLog = {}
-local function ptext(p)
-    return (tostring(p.ActionText) .. " " .. tostring(p.ObjectText) .. " " .. p.Name .. " " .. (p.Parent and p.Parent.Name or "")):lower()
+FH.track(function()
+    stopAI()
+end)
